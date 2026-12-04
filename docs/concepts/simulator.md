@@ -57,8 +57,8 @@ The dog takes commands facing the referee, turns into the search area for SUCH, 
 | Floor | Indoor, e.g. canteen or lecture hall | Plain floor; look to be done |
 
 A photo of the taped field (2026-11-20) settles it: the interaction circle has a radius of
-1.5 m, and the search area's two tape lines run from the circle to the pylons at 5 m. The
-simulator uses that.
+1.5 m, and the search area's two tape lines run from the circle to the pylons at 5 m. Two
+more pylons stand where the lines meet the circle (task drawing). The simulator uses that.
 
 ## Building blocks
 

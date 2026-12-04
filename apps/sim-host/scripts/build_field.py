@@ -4,7 +4,8 @@ As in the task drawing (PREN Abbildung 3) and the photos of the taped field (202
 the dog starts in a 20 x 50 cm start field in the middle of a taped circle of 1.5 m radius
 (the interaction area). The search area is a 30 degree segment with its tip at the dog,
 behind it (the core turns 180 degrees for "such"), from the circle out to 5 m: two straight
-lines and an arc between the pylons, which stand on its two far corners (2588 mm apart).
+lines and an arc between the outer pylons, which stand on its two far corners (2588 mm
+apart). Two inner pylons stand where the segment's lines meet the circle (Aufgabenskizze).
 
     .venv/bin/python apps/sim-host/scripts/build_field.py
 
@@ -73,13 +74,14 @@ def build() -> str:
     for side, angle in (("left", left), ("right", right)):
         start, end = polar(INTERACTION_RADIUS, angle), polar(SEARCH_RADIUS, angle)
         lines.append(tape(f"tape_search_{side}", start, end))
-        x, y = end
-        lines.append(
-            f'    <geom name="pylon_{side}" class="pylon" pos="{x:.4f} {y:.4f} 0"/>'
-        )
+        for name, (x, y) in ((f"pylon_inner_{side}", start), (f"pylon_{side}", end)):
+            lines.append(
+                f'    <geom name="{name}" class="pylon" pos="{x:.4f} {y:.4f} 0"/>'
+            )
 
     lines += arc("tape_search_far", SEARCH_RADIUS, left, SEARCH_ANGLE)
-    lines += arc("tape_circle", INTERACTION_RADIUS, 0, 2 * math.pi)
+    # The circle is open towards the search area, between its two lines.
+    lines += arc("tape_circle", INTERACTION_RADIUS, right, 2 * math.pi - SEARCH_ANGLE)
     return "\n".join(lines)
 
 

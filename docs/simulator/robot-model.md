@@ -128,7 +128,7 @@ competition so the core's detector works on the rendered images (see
 - **Field** (photo of the taped field and task drawing): the dog starts in a 20 × 50 cm start
   field in the middle of a taped circle of 1.5 m radius (the interaction area). The search
   area is a 30° segment with its tip at the dog, behind it: two tape lines from the circle to
-  5 m, where the pylons stand. The circle is open between the lines; there is no far arc.
+  5 m, where the outer pylons stand; two inner pylons stand where the lines meet the circle. The circle is open between the lines; there is no far arc.
   White tape, 5 cm. `scripts/build_field.py` generates it into `scene.xml`.
 - **Person**: for the dog's camera a full-length photo of a real person, 1.80 m, cut out of
   ["Mads Thimmer"](https://www.flickr.com/photos/14895421@N00/6805757378) by Innovation Lab
