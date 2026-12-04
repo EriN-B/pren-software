@@ -150,7 +150,7 @@ def test_backs_up_straight_before_turning_for_return(monkeypatch):
     )
 
 
-def test_follows_corner_instead_of_shortcutting_to_home(monkeypatch):
+def test_drives_straight_home_instead_of_retracing_the_route(monkeypatch):
     robot = Robot(monkeypatch)
     robot.outbound(1.0)
     robot.outbound(turn=90)
@@ -160,8 +160,21 @@ def test_follows_corner_instead_of_shortcutting_to_home(monkeypatch):
     returning.enter(robot.machine)
 
     robot.assert_home()
-    assert any(math.hypot(p.x - 1.0, p.y) < 0.06 for p in robot.positions)
-    assert all(min(abs(p.x - 1.0), abs(p.y)) < 0.06 for p in robot.positions)
+    # One turn towards home, one to restore the startup heading.
+    assert robot.uart.rotate.call_count <= 2
+    first_turn = robot.commands.index(
+        next(c for c in robot.commands if c[0] == "rotate")
+    )
+    start = robot.positions[
+        len([c for c in robot.commands[:first_turn] if c[0] == "drive"])
+    ]
+    length = math.hypot(start.x, start.y)
+    for p in robot.positions:
+        # Distance from the straight line between backup end and home.
+        assert abs(p.x * start.y - p.y * start.x) / length < 0.05 or (
+            math.hypot(p.x - start.x, p.y - start.y) < 0.8
+        )
+    assert not any(math.hypot(p.x - 1.0, p.y) < 0.1 for p in robot.positions)
 
 
 def test_already_home_checks_tracking_and_stays_stopped(monkeypatch):
