@@ -4,7 +4,7 @@ Runs the same YOLO model, call and threshold as the core's search (``ObjectModel
 shows every candidate with its confidence, also the ones below the core's 0.30 cut-off.
 
     .venv-core/bin/python apps/sim-host/scripts/bone_tester.py   # then open http://localhost:8765
-    ... bone_tester.py 8765 other.pt   # other weights, or "core" for the core's own
+    ... bone_tester.py 8765 other.pt   # other weights than the core's
 """
 
 import base64
@@ -15,16 +15,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import cv2  # in the core environment
 import numpy as np
 from dog_perception.object_model import ObjectModel
-from dog_sim_host.core_runner import DETECTOR
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 CORE_THRESHOLD = 0.30  # the cut-off in ObjectModel.get_objects
 SHOW_FROM = 0.05  # weaker candidates are noise
 MAX_UPLOAD = 25_000_000
 
-# Second argument: other weights, or "core" for the core's own detector.
-weights = sys.argv[2] if len(sys.argv) > 2 else DETECTOR
-model = ObjectModel(None if weights == "core" else weights)
+model = ObjectModel(sys.argv[2] if len(sys.argv) > 2 else None)  # None: the core's
 
 
 def to_camera(image: np.ndarray) -> np.ndarray:

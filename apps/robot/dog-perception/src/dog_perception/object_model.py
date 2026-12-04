@@ -9,8 +9,8 @@ class ObjectModel:
         if model_path is None:
             model_path = (
                 Path(__file__).resolve().parent
-                / "yoloe26n_model"
-                / "dog-yoloe26n-detect-384x512_ncnn_model"
+                / "yolo26n_model"
+                / "dog-yolo26n-detect-384x512_ncnn_model"
             )
         self.object_model = YOLO(str(model_path), task="detect")
         names = self.object_model.names

@@ -1,7 +1,7 @@
 # Training data for the bone detector
 
-The core's detector (YOLOE-26n, text prompts `bone`, `person`, `shoe`) almost never finds the
-bone on the real playing field in rendered images (see [Core integration](core-integration.md)).
+The core's first detector (YOLOE-26n, text prompts `bone`, `person`, `shoe`) almost never found
+the bone on the real playing field, neither in photos nor in renders.
 To retrain it, the simulator renders labelled images, to be mixed with labelled real photos.
 
 ## Rendering a data set
@@ -68,18 +68,19 @@ First result (2026-11-28, 315 real + 909 rendered training frames, `yolo26n.pt`,
 76 held-out real frames from the same room): bone found in 73 of 73 frames (core's detector
 before: 29), shoes 78 % (before: 0 %), persons 65 % (before: 56 %).
 
-The trained weights ship with the simulator as `apps/sim-host/src/dog_sim_host/assets/bone-detector.pt`
-(5 MB, committed, classes bone, person, shoe). `--core` and the tester page use them by default, so
-everyone on the team gets the same detector after `git pull` and a rerun of `core-env.sh`.
+Since 2026-12-04 this model is the core's detector: exported to NCNN at 384 × 512 into
+`apps/robot/dog-perception/src/dog_perception/yolo26n_model/dog-yolo26n-detect-384x512_ncnn_model`
+(same scores as the `.pt` on the 76 real frames). The robot and `dog-sim --core` both use it.
+Its weights, a snapshot of `datasets/runs/sim-real`, stay in
+`apps/sim-host/src/dog_sim_host/assets/bone-detector.pt` to train on from there.
+
+To ship a better model, train, copy the new `best.pt` over `bone-detector.pt`, export it and
+replace the three files in the core's model folder:
 
 ```bash
-.venv-core/bin/dog-sim --core                              # bundled detector
-.venv-core/bin/dog-sim --core --detector other.pt          # your own weights
-.venv-core/bin/dog-sim --core --core-detector              # the core's own, for comparison
+.venv-core/bin/yolo export model=apps/sim-host/src/dog_sim_host/assets/bone-detector.pt \
+    format=ncnn imgsz=384,512 batch=1 device=cpu
 ```
-
-To ship a better model, train, copy the new `best.pt` over `bone-detector.pt` and commit it.
-The file is a snapshot of `datasets/runs/sim-real` (the run measured above).
 
 ## Not covered
 

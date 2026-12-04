@@ -63,7 +63,7 @@ def test_one_detection_model_is_reused_when_switching_between_modes(
     model.get_objects(frame)
     factory.assert_called_once()
     assert factory.call_args.kwargs == {"task": "detect"}
-    assert factory.call_args.args[0].endswith("dog-yoloe26n-detect-384x512_ncnn_model")
+    assert factory.call_args.args[0].endswith("dog-yolo26n-detect-384x512_ncnn_model")
     assert [
         call.kwargs["classes"] for call in factory.return_value.predict.call_args_list
     ] == [

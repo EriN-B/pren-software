@@ -38,8 +38,6 @@ about 5 s; the core is back in `standing_idle`. This also gets the core out of a
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--webcam` | `0` | laptop camera for gestures; `-1` gives the gesture thread the dog's view instead |
-| `--detector` | bundled `bone-detector.pt` | YOLO weights for the core's detector (see [Training data](training-data.md)) |
-| `--core-detector` | off | use the core's own detector (`dog-perception`) instead of the bundled one |
 
 With an iPhone nearby, macOS may list it as camera 0 (Continuity Camera) and the Mac's own
 camera as 1: then start with `--webcam 1`. The log names the opened camera and its size, and
@@ -67,7 +65,8 @@ everyone else the dog's view.
 
 Checked on 2026-11-20 with dev-core `a9a00b9`.
 
-**On the real playing field the detector does not find the bone in rendered images.** Measured
+**On the real playing field the detector does not find the bone in rendered images** *(fixed
+2026-12-04: the core now runs the retrained detector, see [Training data](training-data.md))*. Measured
 with the core's YOLO: 6 distances (0.6 to 2 m from the camera) × 3 sideways offsets × 4 bone
 angles, bone fully in view.
 

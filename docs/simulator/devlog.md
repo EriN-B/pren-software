@@ -2,6 +2,14 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-04 · The core runs the retrained detector
+
+- The YOLO26n weights trained on real and rendered frames (`bone-detector.pt`) are now the
+  core's own detector, exported to NCNN at 384 × 512. On the 76 held-out real frames: bone in
+  73 of 73 frames (YOLOE before: 29), persons 65 % (56 %), shoes 78 % (0 %), thresholds unchanged.
+- The simulator no longer swaps the core's detector: `--detector` and `--core-detector` are gone.
+- Next: check the NCNN model on the Pi (exported with ultralytics 8.4.226, the old one with 8.4.197).
+
 ## 2026-12-04 · Head tilt tracking and bone loss recovery
 
 - Added a pitch joint and actuator (`neck_tilt`, −0.35 to 0.85 rad, 1.0 Nm) to the head in `dog.xml`,

@@ -1,0 +1,23 @@
+description: "YOLO26n trained on real and rendered frames of the field, see docs/simulator/training-data.md"
+author: Ultralytics
+date: "2026-12-04T15:18:08.009952+01:00"
+version: "8.4.226"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 384
+- 512
+names:
+  0: bone
+  1: person
+  2: shoe
+args:
+  quantize: null
+channels: 3
+end2end: false
+source_checkpoint: apps/sim-host/src/dog_sim_host/assets/bone-detector.pt
+source_sha256: "ac303f3bba68bf8a5005f75fe5b954f6ce59ed5ecec324f4412850694df65915"
