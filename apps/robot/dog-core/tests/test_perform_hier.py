@@ -1,15 +1,17 @@
-"""Exercise head-down shoe approach with recorded detections and a fake clock."""
+"""Exercise the person and shoe approach with recorded detections and a fake clock."""
 
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from dog_core.states import perform_hier
-from dog_core.uart import Uart
+from dog_core.uart import DRIVE_SPEED, Uart
 
 PERSON = [40, 10, 120, 90]
 CROPPED = [40, 0, 160, 100]
 SHOE = [70, 80, 90, 95]
+FAR_SHOE = [70, 40, 90, 50]
+NEAR_SHOE = [70, 60, 90, 75]
 CLOSE_SHOE = [70, 80, 110, 95]
 
 
@@ -66,6 +68,7 @@ def machine_for(*frames, repeat_empty=False):
     )
     uart.stop.side_effect = lambda: commands.append(("stop",))
     uart.head_tilt.side_effect = lambda deg: commands.append(("head_tilt", deg))
+    uart.rotate.side_effect = lambda deg: commands.append(("rotate", deg))
     machine = SimpleNamespace(
         shared=SimpleNamespace(
             camera=camera, object_model=model, uart=uart, logger=Mock()
@@ -75,100 +78,98 @@ def machine_for(*frames, repeat_empty=False):
     return machine, commands
 
 
-def test_lowers_head_and_creeps_until_first_shoe_then_returns_to_command_wait(clock):
+def test_levels_head_and_steers_towards_person_until_shoe_is_close(clock):
     machine, commands = machine_for(
-        detections(),
         detections(PERSON),
+        detections(shoes=[FAR_SHOE]),
+        detections(shoes=[NEAR_SHOE]),
         detections(shoes=[SHOE]),
-        detections(),
     )
     perform_hier.enter(machine)
     assert commands == [
         ("stop",),
-        ("head_tilt", 30.0),
-        ("drive", 0.03, 0.0),
-        ("drive", 0.03, 0.0),
+        ("head_tilt", 0.0),
+        ("drive", DRIVE_SPEED, pytest.approx(-4.4)),
+        ("drive", DRIVE_SPEED, pytest.approx(-4.4)),
+        ("drive", perform_hier.SLOW_SPEED, pytest.approx(-4.4)),
         ("stop",),
         ("idle",),
     ]
-    assert machine.shared.camera.read.call_count == 3
     machine.go_to_standing_idle.assert_called_once_with()
-    machine.shared.uart.rotate.assert_not_called()
     machine.shared.logger.exception.assert_not_called()
 
 
 @pytest.mark.parametrize("person", [None, PERSON, CROPPED])
-@pytest.mark.parametrize("shoe", [SHOE, CLOSE_SHOE, [170, 80, 175, 90]])
-def test_any_shoe_stops_without_needing_person_size_or_confirmation(
-    clock, person, shoe
-):
-    machine, commands = machine_for(detections(person, [shoe]), detections())
+@pytest.mark.parametrize("shoe", [SHOE, CLOSE_SHOE, [170, 80, 175, 95]])
+def test_close_shoe_stops_without_driving(clock, person, shoe):
+    machine, commands = machine_for(detections(person, [shoe]))
     perform_hier.enter(machine)
-    assert commands == [("stop",), ("head_tilt", 30.0), ("stop",), ("idle",)]
-    assert machine.shared.camera.read.call_count == 1
-    machine.shared.uart.drive.assert_not_called()
+    assert commands == [("stop",), ("head_tilt", 0.0), ("stop",), ("idle",)]
     machine.shared.logger.exception.assert_not_called()
 
 
-@pytest.mark.parametrize("person", [PERSON, CROPPED])
-def test_person_alone_does_not_stop_or_change_straight_creep(clock, person):
-    machine, commands = machine_for(detections(person), detections(shoes=[SHOE]))
-    perform_hier.enter(machine)
-    machine.shared.uart.drive.assert_called_once_with(0.03, 0.0)
-    assert commands[-2:] == [("stop",), ("idle",)]
-
-
-def test_missing_boxes_keep_creeping(clock):
-    machine, commands = machine_for(
-        SimpleNamespace(boxes=None), detections(shoes=[SHOE])
+def test_nearest_shoe_is_preferred_over_person(clock):
+    machine, _ = machine_for(
+        detections(PERSON, [[150, 40, 170, 50]]), detections(shoes=[SHOE])
     )
     perform_hier.enter(machine)
-    machine.shared.uart.drive.assert_called_once_with(0.03, 0.0)
+    machine.shared.uart.drive.assert_called_once_with(DRIVE_SPEED, pytest.approx(13.2))
+
+
+def test_brief_dropout_keeps_last_drive_command(clock):
+    machine, commands = machine_for(
+        detections(PERSON), detections(), detections(), detections(shoes=[SHOE])
+    )
+    perform_hier.enter(machine)
+    drives = [c for c in commands if c[0] == "drive"]
+    assert len(drives) == 3 and len(set(drives)) == 1
+    machine.shared.uart.rotate.assert_not_called()
+
+
+def test_shoes_leaving_the_frame_up_close_means_arrived(clock):
+    frames = [detections(shoes=[NEAR_SHOE])] + [detections()] * 10
+    machine, commands = machine_for(*frames)
+    perform_hier.enter(machine)
+    machine.shared.uart.rotate.assert_not_called()
     assert commands[-2:] == [("stop",), ("idle",)]
-    machine.shared.logger.exception.assert_not_called()
+    assert machine.shared.camera.read.call_count == 1 + perform_hier.LOST_FRAMES
 
 
-def test_no_shoes_times_out_and_stops_before_returning_to_command_wait(clock):
+def test_turns_in_place_to_find_the_person_then_approaches(clock):
+    frames = [detections()] * 25 + [detections(PERSON), detections(shoes=[SHOE])]
+    machine, commands = machine_for(*frames)
+    perform_hier.enter(machine)
+    rotations = [c for c in commands if c[0] == "rotate"]
+    assert rotations and all(c == ("rotate", 30.0) for c in rotations)
+    assert commands[-3][0] == "drive"
+    assert commands[-2:] == [("stop",), ("idle",)]
+
+
+def test_gives_up_after_a_full_turn_without_person(clock):
     machine, commands = machine_for(repeat_empty=True)
     perform_hier.enter(machine)
-    assert machine.shared.uart.drive.call_count > 0
-    assert all(
-        call.args == (0.03, 0.0) for call in machine.shared.uart.drive.call_args_list
-    )
-    assert perform_hier.TARGET_LOST_TIMEOUT <= clock[0] < 8.11
+    machine.shared.uart.drive.assert_not_called()
+    assert machine.shared.uart.rotate.call_count == 12
     assert commands[-2:] == [("stop",), ("idle",)]
     machine.shared.logger.exception.assert_not_called()
 
 
-def test_slow_inference_counts_towards_timeout_without_driving(clock):
-    machine, commands = machine_for(detections())
-
-    def detect(image):
-        clock[0] += 9.0
-        return detections()
-
-    machine.shared.object_model.get_people_and_shoes.side_effect = detect
+def test_approach_times_out(clock):
+    machine, commands = machine_for(repeat_empty=True)
+    machine.shared.object_model.get_people_and_shoes.side_effect = lambda image: (
+        detections(PERSON)
+    )
     perform_hier.enter(machine)
-    machine.shared.uart.drive.assert_not_called()
+    assert perform_hier.APPROACH_TIMEOUT <= clock[0] < 30.11
     assert commands[-2:] == [("stop",), ("idle",)]
 
 
 def test_camera_failure_stops_and_returns_to_command_wait(clock):
-    machine, commands = machine_for(detections())
+    machine, commands = machine_for(detections(PERSON))
     perform_hier.enter(machine)
-    machine.shared.uart.drive.assert_called_once_with(0.03, 0.0)
+    machine.shared.uart.drive.assert_called_once()
     machine.shared.logger.error.assert_called_once()
     assert commands[-2:] == [("stop",), ("idle",)]
-
-
-def test_head_is_lowered_before_camera_is_read(clock):
-    machine, _ = machine_for(detections(shoes=[SHOE]))
-    machine.shared.uart.head_tilt.side_effect = lambda deg: (
-        machine.shared.camera.read.assert_not_called()
-    )
-    perform_hier.enter(machine)
-    machine.shared.uart.head_tilt.assert_called_once_with(30.0)
-    assert machine.shared.camera.read.call_count == 1
 
 
 def test_head_command_failure_stops_without_driving(clock):
@@ -200,7 +201,6 @@ def test_logs_each_person_and_shoe_box(clock):
         for call in machine.shared.logger.info.call_args_list
         if "bounding box:" in call.args[0]
     ]
-    assert len(boxes) == 3
     assert [call.args[1] for call in boxes] == ["Person", "Shoe", "Shoe"]
 
 

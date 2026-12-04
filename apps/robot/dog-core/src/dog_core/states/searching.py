@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from dog_core.uart import DRIVE_SPEED
+
 if TYPE_CHECKING:
     from dog_core.machine import PrenMachine
 
@@ -28,8 +30,8 @@ RECOVERY_BACKUP_FRAMES = 10
 RECOVERY_TURN_DEG = 20.0
 RECOVERY_TURN_WAIT_FRAMES = 8
 RECOVERY_CREEP_FRAMES = 15
-RECOVERY_REVERSE_SPEED = -0.03
-RECOVERY_CREEP_SPEED = 0.03
+RECOVERY_REVERSE_SPEED = -0.075
+RECOVERY_CREEP_SPEED = 0.075
 
 
 def _update_head_tilt(current_deg: float, center_y: float) -> float | None:
@@ -258,7 +260,7 @@ def enter(machine: PrenMachine) -> None:
             previous_center_y = center_y
 
             angle = 0.0 if abs(error) <= 0.08 else max(-25.0, min(25.0, error * 22.0))
-            speed = max(0.03, 0.1 * (1 - (x2 - x1) / width))
+            speed = max(RECOVERY_CREEP_SPEED, DRIVE_SPEED * (1 - (x2 - x1) / width))
             machine.shared.uart.drive(speed, angle)
             time.sleep(0.1)
     except Exception:

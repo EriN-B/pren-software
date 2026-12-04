@@ -4,6 +4,8 @@ import math
 import time
 from typing import TYPE_CHECKING
 
+from dog_core.uart import DRIVE_SPEED
+
 if TYPE_CHECKING:
     from dog_core.machine import PrenMachine
 
@@ -12,9 +14,12 @@ HEADING_TOLERANCE = 5.0  # degrees
 TURN_THRESHOLD = 30.0  # turn in place above this heading error
 TURN_TIMEOUT = 5.0  # seconds
 PROGRESS_TIMEOUT = 8.0  # seconds without approaching the current waypoint
-MAX_SPEED = 0.10  # metres per second
-MIN_SPEED = 0.03
+MAX_SPEED = DRIVE_SPEED
+MIN_SPEED = 0.075
 CONTROL_INTERVAL = 0.10
+# Nose to tail tip in apps/sim-host/src/dog_sim_host/assets/dog.xml.
+ROBOT_LENGTH = 0.65  # metres
+BACKUP_DISTANCE = ROBOT_LENGTH + 0.10
 
 
 def enter(machine: PrenMachine) -> None:
@@ -37,6 +42,14 @@ def enter(machine: PrenMachine) -> None:
                 break
             route.append(point)
         route.append(home)
+        if len(route) > 1:
+            back_up(machine, path)
+            # Skip the part of the route that reversing already covered.
+            covered = 0.0
+            while len(route) > 1 and covered < BACKUP_DISTANCE:
+                step = math.hypot(route[1].x - route[0].x, route[1].y - route[0].y)
+                covered += step
+                route.pop(0)
         index = 0
         previous_index = -1
         best_distance = math.inf
@@ -126,6 +139,20 @@ def enter(machine: PrenMachine) -> None:
             pose.heading,
         )
         machine.returned()
+
+
+def back_up(machine: PrenMachine, path) -> None:
+    """Reverse straight away from the bone so the return turn clears it."""
+    machine.shared.logger.info("Backing up %.2f m before returning", BACKUP_DISTANCE)
+    start = path.pose
+    started = time.monotonic()
+    while math.hypot(path.pose.x - start.x, path.pose.y - start.y) < BACKUP_DISTANCE:
+        if time.monotonic() - started >= PROGRESS_TIMEOUT:
+            raise TimeoutError("Backing up did not cover its distance")
+        machine.shared.uart.require_odometry()
+        machine.shared.uart.drive(-DRIVE_SPEED, 0.0)
+        time.sleep(CONTROL_INTERVAL)
+    machine.shared.uart.stop()
 
 
 def exit(machine: PrenMachine) -> None:

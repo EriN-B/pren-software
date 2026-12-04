@@ -15,6 +15,8 @@ from typing import Self
 from dog_core.odometry import Odometry
 from dog_core.uart_protocol import JsonUartProtocol, UartProtocol
 
+DRIVE_SPEED = 0.225  # metres per second, 2.5 x 0.09
+
 
 class Uart:
     """Movement commands over serial using 8N1 with no flow control.

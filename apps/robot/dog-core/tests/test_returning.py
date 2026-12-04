@@ -125,23 +125,43 @@ def test_returns_along_measured_route_and_restores_startup_heading(
     # Tracking continues during return, without extending the route being followed.
     assert len(robot.path.waypoints) > original_points
     assert all(
-        0 < call.args[0] <= returning.MAX_SPEED
+        0 < abs(call.args[0]) <= returning.MAX_SPEED
         for call in robot.uart.drive.call_args_list
+    )
+
+
+def test_backs_up_straight_before_turning_for_return(monkeypatch):
+    robot = Robot(monkeypatch)
+    robot.outbound(1.0)
+    found = robot.path.pose
+
+    returning.enter(robot.machine)
+
+    robot.assert_home()
+    first_turn = next(i for i, c in enumerate(robot.commands) if c[0] == "rotate")
+    backing = [c for c in robot.commands[:first_turn] if c[0] == "drive"]
+    assert backing
+    assert all(c[1:] == (-returning.DRIVE_SPEED, 0.0) for c in backing)
+    turned_at = robot.positions[
+        next(i for i, p in enumerate(robot.positions) if p.heading != found.heading)
+    ]
+    assert math.hypot(turned_at.x - found.x, turned_at.y - found.y) >= (
+        returning.BACKUP_DISTANCE
     )
 
 
 def test_follows_corner_instead_of_shortcutting_to_home(monkeypatch):
     robot = Robot(monkeypatch)
-    robot.outbound(0.6)
+    robot.outbound(1.0)
     robot.outbound(turn=90)
-    robot.outbound(0.6)
+    robot.outbound(1.0)
     robot.positions.clear()
 
     returning.enter(robot.machine)
 
     robot.assert_home()
-    assert any(math.hypot(p.x - 0.6, p.y) < 0.06 for p in robot.positions)
-    assert all(min(abs(p.x - 0.6), abs(p.y)) < 0.06 for p in robot.positions)
+    assert any(math.hypot(p.x - 1.0, p.y) < 0.06 for p in robot.positions)
+    assert all(min(abs(p.x - 1.0), abs(p.y)) < 0.06 for p in robot.positions)
 
 
 def test_already_home_checks_tracking_and_stays_stopped(monkeypatch):
@@ -200,6 +220,7 @@ def test_missing_baseline_stops_without_claiming_returned(monkeypatch, path):
 @pytest.mark.parametrize("turn_first", [False, True])
 def test_fresh_but_stationary_odometry_times_out(monkeypatch, turn_first):
     robot = Robot(monkeypatch)
+    monkeypatch.setattr(returning, "back_up", lambda machine, path: None)
     robot.outbound(0.5)
     if not turn_first:
         robot.outbound(turn=180)
@@ -220,6 +241,22 @@ def test_fresh_but_stationary_odometry_times_out(monkeypatch, turn_first):
         robot.uart.drive.assert_called()
 
 
+def test_stalled_back_up_times_out_without_turning(monkeypatch):
+    robot = Robot(monkeypatch)
+    robot.outbound(0.5)
+    robot.stalled = True
+    started = robot.now
+
+    returning.enter(robot.machine)
+
+    robot.machine.returned.assert_not_called()
+    robot.machine.shared.logger.exception.assert_called_once()
+    assert robot.commands[-1] == ("stop",)
+    assert robot.now - started < returning.PROGRESS_TIMEOUT + 0.2
+    robot.uart.rotate.assert_not_called()
+    assert all(call.args[0] < 0 for call in robot.uart.drive.call_args_list)
+
+
 @pytest.mark.parametrize("already_home", [False, True])
 def test_lost_tracking_stops_without_claiming_returned(monkeypatch, already_home):
     robot = Robot(monkeypatch)
@@ -232,8 +269,8 @@ def test_lost_tracking_stops_without_claiming_returned(monkeypatch, already_home
     robot.machine.returned.assert_not_called()
     robot.machine.shared.logger.exception.assert_called_once()
     assert robot.commands[-1] == ("stop",)
-    robot.uart.drive.assert_not_called()
-    assert robot.uart.rotate.call_count == (0 if already_home else 1)
+    robot.uart.rotate.assert_not_called()
+    assert all(call.args[0] < 0 for call in robot.uart.drive.call_args_list)
 
 
 def test_exit_stops_motors(monkeypatch):

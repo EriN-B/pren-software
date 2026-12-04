@@ -15,6 +15,9 @@ import cv2
 from dog_perception import GestureModel
 from dog_perception.enum_gesture_type import GestureType
 
+# Negative tilts the head up, towards the person giving gestures.
+GESTURE_HEAD_TILT_DEG = -25.0
+
 
 class CommandRecognition:
     def __init__(self):
@@ -30,6 +33,7 @@ class CommandRecognition:
         command_semaphore = threading.Semaphore(1)
         ready = threading.Event()
         self.stop_event = stop_event
+        machine.shared.uart.head_tilt(GESTURE_HEAD_TILT_DEG)
 
         def accept(command):
             if stop_event.is_set() or not any(
