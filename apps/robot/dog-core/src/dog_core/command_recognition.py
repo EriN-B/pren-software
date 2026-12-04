@@ -16,7 +16,7 @@ from dog_perception import GestureModel
 from dog_perception.enum_gesture_type import GestureType
 
 # Negative tilts the head up, towards the person giving gestures.
-GESTURE_HEAD_TILT_DEG = -25.0
+GESTURE_HEAD_TILT_DEG = -35.0
 
 
 class CommandRecognition:
