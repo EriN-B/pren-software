@@ -68,6 +68,19 @@ First result (2026-11-28, 315 real + 909 rendered training frames, `yolo26n.pt`,
 76 held-out real frames from the same room): bone found in 73 of 73 frames (core's detector
 before: 29), shoes 78 % (before: 0 %), persons 65 % (before: 56 %).
 
+The trained weights ship with the simulator as `apps/sim-host/src/dog_sim_host/assets/bone-detector.pt`
+(5 MB, committed, classes bone, person, shoe). `--core` and the tester page use them by default, so
+everyone on the team gets the same detector after `git pull` and a rerun of `core-env.sh`.
+
+```bash
+.venv-core/bin/dog-sim --core                              # bundled detector
+.venv-core/bin/dog-sim --core --detector other.pt          # your own weights
+.venv-core/bin/dog-sim --core --core-detector              # the core's own, for comparison
+```
+
+To ship a better model, train, copy the new `best.pt` over `bone-detector.pt` and commit it.
+The file is a snapshot of `datasets/runs/sim-real` (the run measured above).
+
 ## Not covered
 
 - Walls, furniture and people in the background: the scene has only a light grey sky.

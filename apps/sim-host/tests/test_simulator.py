@@ -294,6 +294,14 @@ def test_core_detections_are_read_from_the_cores_log(tmp_path):
     ]
 
 
+def test_core_gets_the_bundled_detector_by_default(tmp_path):
+    from dog_sim_host.core_runner import DETECTOR
+
+    assert DETECTOR.is_file()
+    assert CoreRunner(tmp_path / "uart", webcam=None)._detector == DETECTOR
+    assert CoreRunner(tmp_path / "uart", webcam=None, detector=None)._detector is None
+
+
 def test_bone_can_be_placed_sideways():
     world = World()
     world.place("bone", 1.0, 0.0, yaw=90)
