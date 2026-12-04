@@ -139,7 +139,7 @@ def finish_svg(svg_path):
 
 def main():
     script_path = Path(__file__).resolve()
-    robot_path = script_path.parents[3] / "apps/robot"
+    robot_path = script_path.parents[4] / "apps/robot"
     robot_environment = robot_path / ".venv"
     robot_python = robot_environment / "bin/python"
 

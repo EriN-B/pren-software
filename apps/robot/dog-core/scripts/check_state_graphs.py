@@ -323,7 +323,7 @@ def check(machine, output_directory):
 
 def main():
     script_path = Path(__file__).resolve()
-    robot_path = script_path.parents[3] / "apps/robot"
+    robot_path = script_path.parents[4] / "apps/robot"
     robot_environment = robot_path / ".venv"
     robot_python = robot_environment / "bin/python"
     if robot_python.is_file() and Path(sys.prefix) != robot_environment:
