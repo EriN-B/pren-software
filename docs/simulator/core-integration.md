@@ -1,7 +1,7 @@
 # Core integration
 
-The dog core (state machine, search, return home, command recognition) lives on the
-`dev-core` branch. With `--core` the simulator runs it **unchanged, models included**: YOLO
+The dog core (state machine, search, return home, command recognition) lives in
+`apps/robot`. With `--core` the simulator runs it **unchanged, models included**: YOLO
 looks for the bone and the person, MediaPipe and the kNN classifier read hand gestures, Vosk
 listens for words. The simulator only replaces the hardware.
 
@@ -16,11 +16,11 @@ webcam.
 
 ## Running it
 
-The core needs ML libraries this branch does not install, so it gets its own environment,
-built from a git ref (default `origin/dev-core`) without changing the core:
+The core needs ML libraries the root workspace does not install, so it gets its own environment,
+built from a git ref (e.g. `develop` or `HEAD`, script default `origin/dev-core`) without changing the core:
 
 ```bash
-apps/sim-host/scripts/core-env.sh
+apps/sim-host/scripts/core-env.sh develop
 ```
 
 ```bash
@@ -38,6 +38,8 @@ about 5 s; the core is back in `standing_idle`. This also gets the core out of a
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--webcam` | `0` | laptop camera for gestures; `-1` gives the gesture thread the dog's view instead |
+| `--detector` | bundled `bone-detector.pt` | YOLO weights for the core's detector (see [Training data](training-data.md)) |
+| `--core-detector` | off | use the core's own detector (`dog-perception`) instead of the bundled one |
 
 With an iPhone nearby, macOS may list it as camera 0 (Continuity Camera) and the Mac's own
 camera as 1: then start with `--webcam 1`. The log names the opened camera and its size, and
@@ -94,11 +96,12 @@ It prints what the detector finds and writes copies with the boxes drawn in. On 
 photos without a bone it found nothing (no false alarms). If the real photos fail too, the
 detector needs training images on this floor; that is perception work, not simulator work.
 
-**One missed frame stops the search.** `searching` stops the dog whenever the bone is missing
-in a frame, and if it stays missing before counting as close, the state sends `stop` forever:
-its timeout only runs before the bone was first seen. With a flickering detector (in the
-simulator now, on the real robot with changing light) the search should tolerate a few missed
-frames and have a way out after losing the bone.
+**One missed frame stops the search *(fixed on `develop`, `faf728e`)*.** Originally,
+`searching` stopped the dog whenever the bone was missing in a frame, and if it stayed missing
+before counting as close, the state sent `stop` forever because its timeout only ran before the
+bone was first seen. On `develop`, `searching` now bridges brief dropouts (`LOST_BONE_STOP_FRAMES = 6`),
+tracks the bone vertically with `head_tilt`, and runs a 15 s recovery sequence (backup, left/right
+sweeps, slow creep) if the bone is lost.
 
 **Model load order matters.** Loading Vosk after MediaPipe crashes the process (segmentation
 fault) on macOS. The core's `startup` loads Vosk first, so it works; keep that order.

@@ -2,6 +2,16 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-04 · Head tilt tracking and bone loss recovery
+
+- Added a pitch joint and actuator (`neck_tilt`, −0.35 to 0.85 rad, 1.0 Nm) to the head in `dog.xml`,
+  handled via the new UART command `head_tilt` in `PicoFirmware` (also reported in `servos_deg`).
+- In `dog_core` (`searching`), the robot now tilts its head down (−20° to +45°) to keep the bone
+  vertically centred during approach and also detects closeness via the tilt angle (≥ 32°).
+- After losing the bone for more than 6 frames, `searching` now runs an active recovery sequence
+  (short reverse if tilted/close, sweeps towards the last seen side, slow forward creep) with a
+  15 s timeout instead of halting indefinitely.
+
 ## 2026-12-04 · Rear omni wheels with rollers
 
 - The frictionless balls are gone. Each rear wheel is now a passive wheel carrying 24 free

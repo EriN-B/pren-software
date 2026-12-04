@@ -8,13 +8,13 @@ the core expects.
 ## Wire format
 
 One JSON object per line, ASCII, 115200 baud 8N1, matching `JsonUartProtocol` in
-`dog_core/uart_protocol.py` (dev-core branch).
+`apps/robot/dog-core/src/dog_core/uart_protocol.py`.
 
 The emulator speaks **two protocols on the same port**:
 
 - **new**: the [interface definition](interface.md) of 2026-11-13. Raw data up, commands down;
   the Pico interprets nothing. Message and field names are the simulator's proposal.
-- **old**: what the core on dev-core speaks today. Kept until the core moves over.
+- **old**: what the core speaks today. Kept until the core moves over.
 
 A message with a missing or wrong field is logged and ignored; it never stops the simulator.
 
@@ -33,7 +33,7 @@ Turning is the Pi's job: different wheel speeds, checked against the gyro.
 {"type":"measurements","timestamp":19.008,"distance_mm":706,
  "accel_m_s2":[-2.01,0.0,9.6],"gyro_deg_s":[0.0,0.0,0.0],
  "encoder_left":{"rpm":46.2,"angle_deg":554.3},"encoder_right":{"rpm":46.2,"angle_deg":554.3},
- "servos_deg":{"hip_front_left":43.0,"hip_front_right":43.0,"hip_rear_left":0.0,"hip_rear_right":0.0,"neck":0.0,"tail":0.0},
+ "servos_deg":{"hip_front_left":43.0,"hip_front_right":43.0,"hip_rear_left":0.0,"hip_rear_right":0.0,"neck":0.0,"neck_tilt":0.0,"tail":0.0},
  "emergency_stop":false}
 ```
 
@@ -62,6 +62,7 @@ Turning is the Pi's job: different wheel speeds, checked against the gyro.
 | `{"command":"drive","speed":0.1,"angle":0}` | drive at `speed` m/s with steering `angle` degrees; **expires after 0.5 s** unless renewed |
 | `{"command":"rotate","degrees":90}` | turn in place by that much, clockwise positive, using the IMU heading |
 | `{"command":"stop"}` | stop driving and turning |
+| `{"command":"head_tilt","deg":20}` | tilt the head pitch servo (`deg`, positive pitches down; clamped to actuator range) |
 | `{"command":"auf"}`, `"sitz"`, `"platz"`, `"vorderbeine_runter"` | move the leg servos to that [posture](robot-model.md#postures) |
 | `{"command":"brav"}` | wag the tail for 2 s |
 | `{"command":"signal_found"}` | shake the head for 2 s |

@@ -60,10 +60,10 @@ npm --prefix apps/dog-simulator install
 | The core, but use the Mac's own camera (an iPhone nearby takes camera 0) | `.venv-core/bin/dog-sim --core --webcam 1` |
 | The core without any webcam (no gestures, voice still works) | `.venv-core/bin/dog-sim --core --webcam -1` |
 
-The core needs its own environment. Build it once, and again whenever `dev-core` changes:
+The core needs its own environment. Build it once, and again whenever `apps/robot` changes:
 
 ```sh
-apps/sim-host/scripts/core-env.sh            # core from origin/dev-core
+apps/sim-host/scripts/core-env.sh develop    # core from develop (or HEAD)
 apps/sim-host/scripts/core-env.sh my-branch  # or from another branch
 ```
 

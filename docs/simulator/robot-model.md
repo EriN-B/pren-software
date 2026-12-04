@@ -19,7 +19,7 @@ The dog starts at home (the origin) facing +x.
 | Drawing / CAD part | In `dog.xml` | Source |
 | --- | --- | --- |
 | Body | `torso` box 0.40 × 0.18 × 0.14 m, 2.0 kg | drawing; emergency stop ("Not") and speaker are decoration |
-| Kopf + Servo-Kopf | `head` body, `neck` hinge (z axis), position servo 0.4 Nm | drawing; carries camera, ears, LED matrix |
+| Kopf + Servo-Kopf | `head` body, `neck` hinge (z axis, 0.4 Nm) and `neck_tilt` hinge (y axis, pitch, 1.0 Nm, −0.35 to 0.85 rad) | drawing; carries camera, ears, LED matrix |
 | Kamera-Modul | `eye` camera on top of the snout, 48.8° vertical field of view, tilted 20° down | Pi camera v2 |
 | Servo-Schwanz | `tail` hinge, position servo 0.2 Nm | drawing |
 | Grundkörper.stl | `plate_*`, one mounting plate per leg, fixed to the torso | CAD; two of the four are mirrored |
