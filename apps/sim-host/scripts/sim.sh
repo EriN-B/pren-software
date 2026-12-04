@@ -9,8 +9,10 @@
 #   apps/sim-host/scripts/sim.sh --rebuild        # rebuild the core environment even if unchanged
 #
 # The core needs ML libraries (mediapipe, ultralytics, vosk, OpenCV) the root workspace does not
-# install, so it runs from its own environment, .venv-core. The script rebuilds it whenever the
-# core (apps/robot, or the ref) changed since the last build.
+# install, so it runs from its own environment, .venv-core. From the working tree the core is
+# installed editable: code changes take effect on the next start without a rebuild, only changed
+# dependencies (pyproject.toml, uv.lock in apps/robot) rebuild it. With --ref the core is copied
+# from the ref and rebuilt whenever the ref moves.
 set -euo pipefail
 
 ref='' webcam=0 core=1 rebuild=0
@@ -33,30 +35,33 @@ core_stamp() {
   if [ -n "$ref" ]; then
     git rev-parse "$ref^{commit}"
   else
-    # Tracked and untracked files as they are on disk, without ignored ones.
-    git ls-files -z -co --exclude-standard apps/robot | xargs -0 shasum 2>/dev/null || true
+    # Only what decides the dependencies: the code itself is installed editable.
+    git ls-files -z -co --exclude-standard -- 'apps/robot/*pyproject.toml' 'apps/robot/*uv.lock' \
+      | xargs -0 shasum 2>/dev/null || true
   fi
   shasum apps/sim-host/scripts/sim.sh apps/sim-host/pyproject.toml
 }
 
 build_core() {
-  rm -rf .core && mkdir .core
-  # The whole folder: the core packages refer to each other as a uv workspace.
+  rm -rf .core
   if [ -n "$ref" ]; then
+    mkdir .core
+    # The whole folder: the core packages refer to each other as a uv workspace.
     # Where the core lives on that ref: apps/robot since 2026-11-20, packages before.
     src=packages
     if git cat-file -e "$ref:apps/robot/dog-core" 2>/dev/null; then src=apps/robot; fi
     git archive "$ref" "$src" | tar -x -C .core
+    pkgs=(".core/$src/dog-core" ".core/$src/dog-perception" ".core/$src/dog-recorder")
   else
-    src=apps/robot
-    git ls-files -z -co --exclude-standard "$src" | tar --null -T - -cf - | tar -x -C .core
+    # Editable: the environment runs the core straight from the working tree.
+    pkgs=(-e apps/robot/dog-core -e apps/robot/dog-perception -e apps/robot/dog-recorder)
   fi
   uv venv -q --allow-existing --python 3.12 .venv-core
   py=.venv-core/bin/python
   # The core's own packages first, so the stub dog-core of this branch never gets in.
   uv pip install -q --python "$py" --reinstall-package dog-core --reinstall-package dog-perception \
     --reinstall-package dog-recorder \
-    ".core/$src/dog-core" ".core/$src/dog-perception" ".core/$src/dog-recorder" \
+    "${pkgs[@]}" \
     -e packages/dog-protocol "mujoco>=4.0.1" "websockets>=17.3" ncnn # ncnn: YOLO model format
   uv pip install -q --python "$py" --no-deps -e apps/sim-host
 }
