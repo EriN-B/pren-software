@@ -97,6 +97,7 @@
 
       <body name="head" pos="0.19 0 0.07">
         <joint name="neck" type="hinge" axis="0 0 1" range="-0.8 0.8" damping="0.05"/>
+        <joint name="neck_tilt" type="hinge" axis="0 1 0" range="-0.35 0.85" damping="0.15"/>
         <geom name="neck" type="capsule" fromto="0 0 0 0.04 0 0.04" size="0.025" mass="0.05"/>
         <geom name="skull" type="box" size="0.06 0.05 0.045" pos="0.07 0 0.06" mass="0.2"/>
         <geom name="snout" type="box" size="0.035 0.035 0.025" pos="0.15 0 0.04" mass="0.03"/>
@@ -437,6 +438,7 @@
     <position name="hip_rear_left" joint="servo_rear_left" class="servo"/>
     <position name="hip_rear_right" joint="servo_rear_right" class="servo"/>
     <position name="neck" joint="neck" kp="3" forcerange="-0.4 0.4" ctrlrange="-0.8 0.8"/>
+    <position name="neck_tilt" joint="neck_tilt" kp="10" forcerange="-1.0 1.0" ctrlrange="-0.35 0.85"/>
     <position name="tail" joint="tail" kp="1" forcerange="-0.2 0.2" ctrlrange="-0.9 0.9"/>
     <velocity name="wheel_left" joint="wheel_left" class="wheel"/>
     <velocity name="wheel_right" joint="wheel_right" class="wheel"/>

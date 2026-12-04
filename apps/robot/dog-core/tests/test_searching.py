@@ -163,3 +163,70 @@ def test_detector_failure_stops_immediately(clock):
     assert commands[-1] == ("stop", 2)
     machine.signal.assert_not_called()
     machine.shared.logger.exception.assert_called_once_with("Search failed")
+
+
+def test_head_tilt_tracks_bone_vertically_and_resets_on_exit(clock):
+    low_bone = [80, 68, 120, 82]  # center_y = 0.75 -> tilt down
+    high_bone = [80, 10, 120, 24]  # center_y = 0.17 -> tilt up
+    centered_bone = [80, 44, 120, 56]  # center_y = 0.50 -> inside deadzone
+    machine, _ = machine_for(low_bone, low_bone, centered_bone, high_bone)
+    tilts = []
+    machine.shared.uart.head_tilt.side_effect = tilts.append
+
+    searching.enter(machine)
+
+    # Starts at 0.0, tilts down twice, stays quiet when centered, tilts back up, resets to 0.0.
+    assert tilts[0] == 0.0
+    assert tilts[1] > 0.0
+    assert tilts[2] > tilts[1]
+    assert tilts[3] < tilts[2]
+    assert tilts[-1] == 0.0
+
+
+def test_close_bone_detected_via_head_tilt_transitions_to_found(clock):
+    # Repeatedly low in frame drives head_tilt >= CLOSE_TILT_DEG, then 3 misses trigger found.
+    low_bone = [80, 72, 120, 84]
+    machine, _ = machine_for(*([low_bone] * 8), None, None, None)
+
+    searching.enter(machine)
+
+    machine.signal.assert_called_once_with()
+    assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)
+
+
+def test_recovery_turns_toward_last_known_side_and_reacquires(clock):
+    right_bone = [140, 42, 180, 58]  # error > 0 (right side), center_y = 0.50
+    machine, _ = machine_for(right_bone, *([None] * 8), right_bone)
+    rotations = []
+    machine.shared.uart.rotate.side_effect = rotations.append
+
+    searching.enter(machine)
+
+    # First rotate is the initial 180° turn; second is recovery scanning right (+deg).
+    assert rotations[0] == 180
+    assert rotations[1] > 0
+    machine.signal.assert_not_called()
+
+
+def test_recovery_backs_up_when_bone_lost_while_low(clock):
+    low_bone = [80, 62, 120, 76]  # center_y = 0.69 -> triggers backup phase on loss
+    machine, _ = machine_for(low_bone, *([None] * 9), low_bone)
+    speeds = []
+    machine.shared.uart.drive.side_effect = lambda speed, angle: speeds.append(speed)
+
+    searching.enter(machine)
+
+    assert any(speed < 0 for speed in speeds)
+    machine.signal.assert_not_called()
+
+
+def test_recovery_stops_after_timeout_instead_of_looping_forever(clock):
+    # Provide enough empty frames to exceed RECOVERY_TIMEOUT_SECONDS (15 s at 0.1 s/frame).
+    machine, _ = machine_for(BONE, *([None] * 200))
+
+    searching.enter(machine)
+
+    # Exited via timeout well before exhausting all 200 frames.
+    assert machine.shared.camera.read.call_count < 180
+    machine.signal.assert_not_called()
+    assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)

@@ -172,6 +172,26 @@ def test_pose_codes_move_the_legs(robot):
         pico.handle({"command": "pose", "pose": "SALTO"})
 
 
+def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
+    world, pico = robot
+    head_pitch_z = lambda: world.data.body("head").xmat.reshape(3, 3)[2, 0]
+    neutral_z = head_pitch_z()
+
+    pico.handle({"command": "head_tilt", "deg": 35})
+    world.advance(1.0, pico.control)
+    # Positive degrees pitch the head down, so the head's forward axis points lower.
+    assert head_pitch_z() < neutral_z - 0.35
+    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(35.0, abs=0.5)
+
+    pico.handle({"command": "head_tilt", "deg": 120})  # clamped to model ctrlrange
+    world.advance(1.0, pico.control)
+    assert pico.measurements()["servos_deg"]["neck_tilt"] < 50.0
+
+    pico.handle({"command": "head_tilt", "deg": 0})
+    world.advance(1.0, pico.control)
+    assert head_pitch_z() == pytest.approx(neutral_z, abs=0.05)
+
+
 def test_measurement_packet_has_raw_sensor_values(robot):
     world, pico = robot
     packet = pico.measurements()

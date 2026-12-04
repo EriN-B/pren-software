@@ -14,6 +14,7 @@ It speaks two protocols at once, because the core and the team's interface defin
 | `drive`        | `speed` m/s, `angle` degrees    | old: drive; expires after `DRIVE_TIMEOUT` |
 | `rotate`       | `degrees`, clockwise positive   | old: turn in place using the IMU heading |
 | `stop`         |                                 | stop driving and turning                 |
+| `head_tilt`    | `deg`, positive pitches down    | tilt the head servo to keep targets in view |
 | `auf` / `sitz` / `platz` / `vorderbeine_runter` | | move the leg servos to that posture |
 | `brav`         |                                 | wag the tail                             |
 | `signal_found` |                                 | shake the head                           |
@@ -92,6 +93,13 @@ class PicoFirmware:
         #: Last messages received, newest last, for the viewer's UART log.
         self.log: deque[dict] = deque(maxlen=12)
         self._servo = {name: 0.0 for name in ("front", "rear")}
+        tilt_id = model.actuator("neck_tilt").id
+        self._head_tilt_range = (
+            float(model.actuator_ctrlrange[tilt_id, 0]),
+            float(model.actuator_ctrlrange[tilt_id, 1]),
+        )
+        self._head_tilt = 0.0
+        self._head_tilt_target = 0.0
         self._drive: tuple[float, float, float] | None = None  # speed, angle, time
         self._wheel_targets: tuple[float, float, float] | None = (
             None  # left, right m/s, time
@@ -125,6 +133,11 @@ class PicoFirmware:
             ) % 360
         elif command == "stop":
             pass
+        elif command == "head_tilt":
+            low, high = self._head_tilt_range
+            self._head_tilt_target = max(
+                low, min(high, math.radians(float(message["deg"])))
+            )
         elif command in POSTURES:
             self.posture = command
         elif command == "brav":
@@ -152,8 +165,12 @@ class PicoFirmware:
         data.actuator("hip_rear_right").ctrl = self._servo["rear"]
         wag = now < self._wag_until
         shake = now < self._shake_until
+        self._head_tilt += max(
+            -step, min(step, self._head_tilt_target - self._head_tilt)
+        )
         data.actuator("tail").ctrl = 0.7 * math.sin(now * 18) if wag else 0.0
         data.actuator("neck").ctrl = 0.5 * math.sin(now * 12) if shake else 0.0
+        data.actuator("neck_tilt").ctrl = self._head_tilt
 
         speed, turn_cw = self._motion(now)
         # H-bridge: coast while the legs move, so the wheels roll as the legs spread
@@ -212,6 +229,7 @@ class PicoFirmware:
             for name in (
                 *(j.replace("servo_", "hip_") for j in self._servo_joints),
                 "neck",
+                "neck_tilt",
                 "tail",
             )
         }
