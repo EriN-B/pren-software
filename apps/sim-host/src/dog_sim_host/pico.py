@@ -55,7 +55,7 @@ SERVO_SPEED = 4.0  # rad/s; hobby servos move about 60 degrees in 0.15-0.25 s
 DRIVE_TIMEOUT = 0.5  # s; the dog stops if the core stops sending drive commands
 TURN_RATE = math.radians(90)  # rad/s for rotate
 TURN_TOLERANCE = 2.0  # degrees
-TRICK_SECONDS = 2.0  # how long brav and signal_found move tail or head
+TRICK_SECONDS = 5.0  # how long brav and signal_found move tail or head
 
 
 class PicoFirmware:
