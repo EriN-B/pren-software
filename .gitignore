@@ -33,3 +33,5 @@ datasets/
 
 # State machine diagrams the core renders
 *state_machine.png
+*state_machine.svg
+*_uml.svg
