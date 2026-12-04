@@ -78,7 +78,7 @@ class PicoFirmware:
         )
         self.wheelbase = abs(
             world.data.body("wheel_left").xpos[0]
-            - world.data.geom("caster_rear_left").xpos[0]
+            - world.data.body("omni_rear_left").xpos[0]
         )
         self._wheels = [model.actuator(n).id for n in ("wheel_left", "wheel_right")]
         self._wheel_gain = float(model.actuator_gainprm[self._wheels[0], 0])

@@ -28,7 +28,7 @@ The dog starts at home (the origin) facing +x.
 | linkage.stl (+ Achse_linkage) | `linkage_*` on the hip axle (`hip_*` joint), 97.2 mm | CAD |
 | Bein.stl | `leg_*` on the `knee_*` joint, joints at 25 / 69 mm, wheel at 160 mm | CAD |
 | Rad.stl (+ Achse_Rad) | `wheel_left` / `wheel_right` on the front legs, r = 40 mm (Rad.stl scaled from 20 mm) | team decision 2026-12-04; velocity actuators, 0.6 Nm |
-| Rear wheels | omni wheels: Rad drawn, frictionless `caster_rear_*` balls (r 40 mm) touch the floor | omni wheels decided 2026-12-04; balls approximate them |
+| Rear wheels | omni wheels: `omni_rear_*` passive wheel (free hinge) with a ring of 24 free rollers (r 8 mm, axes along the rim), Rad drawn on top | omni wheels decided 2026-12-04; roller count and width assumed |
 | Zugfeder | `spring_*` tendons between linkage and leg, 600 N/m, pull above 20 mm | hooks from CAD; stiffness guessed |
 | Encoder links/rechts | `encoder_left` / `encoder_right` sensors on the wheel joints | distance = angle × radius |
 | IMU | `imu_orientation`, `imu_gyro`, `imu_accel` on the `imu` site | heading reported clockwise |

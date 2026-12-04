@@ -152,6 +152,17 @@ def test_wheel_speeds_drive_straight_turn_clockwise_and_expire(robot):
     assert dog(world)[0] == pytest.approx(x, abs=0.005)
 
 
+def test_rear_omni_wheels_roll_along_and_slip_sideways(robot):
+    world, pico = robot
+    drive_wheels(world, pico, 100, 100, 1.0)
+    # 100 mm/s on 40 mm wheels is 2.5 rad/s; the rear wheels are pulled along, a little
+    # unevenly because the rollers bump over the gaps between them.
+    for side in ("left", "right"):
+        assert 1.0 < world.data.joint(f"omni_rear_{side}").qvel[0] < 3.5
+    drive_wheels(world, pico, 60, -60, 1.0)  # turning on the spot drags them sideways
+    assert 10 < world.heading_cw() < 60
+
+
 def test_pose_codes_move_the_legs(robot):
     world, pico = robot
     pico.handle({"command": "pose", "pose": "VORDERBEINE_RUNTER"})

@@ -2,14 +2,23 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-04 · Rear omni wheels with rollers
+
+- The frictionless balls are gone. Each rear wheel is now a passive wheel carrying 24 free
+  rollers, so it rolls forwards and slips sideways through real contacts, with a little bump
+  from the gaps between rollers. `build_legs.py` generates them; the Pico reads the wheelbase
+  from the `omni_rear_*` bodies.
+- Still assumed: roller count (24, one row; 12 made the body bob by 0.15 degrees), roller size (r 8 mm) and wheel width (about 16 mm).
+  Replace with the real wheel's numbers when known.
+
 ## 2026-12-04 · 80 mm wheels
 
 - The team confirmed the wheels: 80 mm, driven at the front, omni wheels at the rear. The model
   had the test setup's 40 mm wheel. Wheel and caster radius are now 40 mm, the Rad mesh is
   scaled to match, and the dog stands 20 mm higher.
 - Same motor speed now means twice the ground speed, and one encoder turn twice the distance.
-- Still assumed: the wheel width (5 mm, as the test setup's Rad); the rear omni wheels stay
-  frictionless balls.
+- Still assumed: the wheel width (5 mm, as the test setup's Rad); the rear omni wheels were
+  frictionless balls (see the entry above).
 
 ## 2026-11-28 · Detector bench
 

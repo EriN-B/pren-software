@@ -50,9 +50,15 @@
         <!-- Stop at 80 degrees so the four-bar cannot snap through into its crossed pose. -->
         <joint type="hinge" axis="0 1 0" damping="0.01" range="-1.4 1.4"/>
       </default>
-      <default class="caster">
-        <!-- priority makes the frictionless condim win over the floor's. -->
-        <geom type="sphere" size="0.04" condim="1" priority="1" mass="0.005" rgba="0 0 0 0"/>
+      <default class="omni">
+        <!-- Rear omni wheel: passive, rolls freely. -->
+        <joint type="hinge" axis="0 1 0" damping="0.0005" armature="0.00005"/>
+      </default>
+      <default class="roller">
+        <!-- Free roller on the rim (r 8 mm, ring 32 mm); count and width assumed. Its
+             joint axis is set per roller, along the rim. -->
+        <joint type="hinge" damping="0.00005" armature="0.000001"/>
+        <geom type="capsule" size="0.008 0.0085" mass="0.0005" rgba="0.16 0.16 0.18 1"/>
       </default>
 
       <default class="wheel">
@@ -173,8 +179,107 @@
           <geom name="leg_rear_left" class="part" mesh="leg" pos="0.0075 0.004 0.025" quat="0.5 -0.5 0.5 0.5"/>
           <site name="leg_attach_rear_left" pos="0 0 -0.044"/>
           <site name="spring_leg_rear_left" pos="0.0035 0 0.025"/>
-          <geom name="caster_rear_left" class="caster" pos="0 0.0175 -0.135"/>
-          <geom name="rad_rear_left" class="part" mesh="wheel" pos="0 0.015 -0.135" quat="0.70711 -0.70711 0 0"/>
+          <body name="omni_rear_left" pos="0 0 -0.135">
+            <joint name="omni_rear_left" class="omni"/>
+            <geom name="rad_rear_left" class="part" mesh="wheel" pos="0 0.015 0" quat="0.70711 -0.70711 0 0" rgba="0 0 0 0"/>
+            <geom name="hub_rear_left" class="visual" type="cylinder" size="0.032 0.005" pos="0 0.0175 0" quat="0.70711 -0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
+            <body name="roller_rear_left_0" pos="0.032 0.0175 0">
+              <joint class="roller" axis="0 0 1"/>
+              <geom name="roller_rear_left_0" class="roller" fromto="0 0 -0.005 0 0 0.005"/>
+            </body>
+            <body name="roller_rear_left_1" pos="0.03091 0.0175 0.0082822">
+              <joint class="roller" axis="-0.25882 0 0.96593"/>
+              <geom name="roller_rear_left_1" class="roller" fromto="0.0012941 0 -0.0048296 -0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_2" pos="0.027713 0.0175 0.016">
+              <joint class="roller" axis="-0.5 0 0.86603"/>
+              <geom name="roller_rear_left_2" class="roller" fromto="0.0025 0 -0.0043301 -0.0025 0 0.0043301"/>
+            </body>
+            <body name="roller_rear_left_3" pos="0.022627 0.0175 0.022627">
+              <joint class="roller" axis="-0.70711 0 0.70711"/>
+              <geom name="roller_rear_left_3" class="roller" fromto="0.0035355 0 -0.0035355 -0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_4" pos="0.016 0.0175 0.027713">
+              <joint class="roller" axis="-0.86603 0 0.5"/>
+              <geom name="roller_rear_left_4" class="roller" fromto="0.0043301 0 -0.0025 -0.0043301 0 0.0025"/>
+            </body>
+            <body name="roller_rear_left_5" pos="0.0082822 0.0175 0.03091">
+              <joint class="roller" axis="-0.96593 0 0.25882"/>
+              <geom name="roller_rear_left_5" class="roller" fromto="0.0048296 0 -0.0012941 -0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_6" pos="0 0.0175 0.032">
+              <joint class="roller" axis="-1 0 0"/>
+              <geom name="roller_rear_left_6" class="roller" fromto="0.005 0 0 -0.005 0 0"/>
+            </body>
+            <body name="roller_rear_left_7" pos="-0.0082822 0.0175 0.03091">
+              <joint class="roller" axis="-0.96593 0 -0.25882"/>
+              <geom name="roller_rear_left_7" class="roller" fromto="0.0048296 0 0.0012941 -0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_8" pos="-0.016 0.0175 0.027713">
+              <joint class="roller" axis="-0.86603 0 -0.5"/>
+              <geom name="roller_rear_left_8" class="roller" fromto="0.0043301 0 0.0025 -0.0043301 0 -0.0025"/>
+            </body>
+            <body name="roller_rear_left_9" pos="-0.022627 0.0175 0.022627">
+              <joint class="roller" axis="-0.70711 0 -0.70711"/>
+              <geom name="roller_rear_left_9" class="roller" fromto="0.0035355 0 0.0035355 -0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_10" pos="-0.027713 0.0175 0.016">
+              <joint class="roller" axis="-0.5 0 -0.86603"/>
+              <geom name="roller_rear_left_10" class="roller" fromto="0.0025 0 0.0043301 -0.0025 0 -0.0043301"/>
+            </body>
+            <body name="roller_rear_left_11" pos="-0.03091 0.0175 0.0082822">
+              <joint class="roller" axis="-0.25882 0 -0.96593"/>
+              <geom name="roller_rear_left_11" class="roller" fromto="0.0012941 0 0.0048296 -0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_12" pos="-0.032 0.0175 0">
+              <joint class="roller" axis="0 0 -1"/>
+              <geom name="roller_rear_left_12" class="roller" fromto="0 0 0.005 0 0 -0.005"/>
+            </body>
+            <body name="roller_rear_left_13" pos="-0.03091 0.0175 -0.0082822">
+              <joint class="roller" axis="0.25882 0 -0.96593"/>
+              <geom name="roller_rear_left_13" class="roller" fromto="-0.0012941 0 0.0048296 0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_14" pos="-0.027713 0.0175 -0.016">
+              <joint class="roller" axis="0.5 0 -0.86603"/>
+              <geom name="roller_rear_left_14" class="roller" fromto="-0.0025 0 0.0043301 0.0025 0 -0.0043301"/>
+            </body>
+            <body name="roller_rear_left_15" pos="-0.022627 0.0175 -0.022627">
+              <joint class="roller" axis="0.70711 0 -0.70711"/>
+              <geom name="roller_rear_left_15" class="roller" fromto="-0.0035355 0 0.0035355 0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_16" pos="-0.016 0.0175 -0.027713">
+              <joint class="roller" axis="0.86603 0 -0.5"/>
+              <geom name="roller_rear_left_16" class="roller" fromto="-0.0043301 0 0.0025 0.0043301 0 -0.0025"/>
+            </body>
+            <body name="roller_rear_left_17" pos="-0.0082822 0.0175 -0.03091">
+              <joint class="roller" axis="0.96593 0 -0.25882"/>
+              <geom name="roller_rear_left_17" class="roller" fromto="-0.0048296 0 0.0012941 0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_18" pos="0 0.0175 -0.032">
+              <joint class="roller" axis="1 0 0"/>
+              <geom name="roller_rear_left_18" class="roller" fromto="-0.005 0 0 0.005 0 0"/>
+            </body>
+            <body name="roller_rear_left_19" pos="0.0082822 0.0175 -0.03091">
+              <joint class="roller" axis="0.96593 0 0.25882"/>
+              <geom name="roller_rear_left_19" class="roller" fromto="-0.0048296 0 -0.0012941 0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_20" pos="0.016 0.0175 -0.027713">
+              <joint class="roller" axis="0.86603 0 0.5"/>
+              <geom name="roller_rear_left_20" class="roller" fromto="-0.0043301 0 -0.0025 0.0043301 0 0.0025"/>
+            </body>
+            <body name="roller_rear_left_21" pos="0.022627 0.0175 -0.022627">
+              <joint class="roller" axis="0.70711 0 0.70711"/>
+              <geom name="roller_rear_left_21" class="roller" fromto="-0.0035355 0 -0.0035355 0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_left_22" pos="0.027713 0.0175 -0.016">
+              <joint class="roller" axis="0.5 0 0.86603"/>
+              <geom name="roller_rear_left_22" class="roller" fromto="-0.0025 0 -0.0043301 0.0025 0 0.0043301"/>
+            </body>
+            <body name="roller_rear_left_23" pos="0.03091 0.0175 -0.0082822">
+              <joint class="roller" axis="0.25882 0 0.96593"/>
+              <geom name="roller_rear_left_23" class="roller" fromto="-0.0012941 0 -0.0048296 0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+          </body>
         </body>
       </body>
       <geom name="plate_rear_right" class="part" mesh="plate_mirrored" pos="-0.15757 -0.1 -0.083424" quat="-0.11843 0.11843 0.69712 0.69712"/>
@@ -192,8 +297,107 @@
           <geom name="leg_rear_right" class="part" mesh="leg" pos="-0.0075 -0.004 0.025" quat="-0.5 -0.5 -0.5 0.5"/>
           <site name="leg_attach_rear_right" pos="0 0 -0.044"/>
           <site name="spring_leg_rear_right" pos="-0.0035 0 0.025"/>
-          <geom name="caster_rear_right" class="caster" pos="0 -0.0175 -0.135"/>
-          <geom name="rad_rear_right" class="part" mesh="wheel" pos="0 -0.015 -0.135" quat="0.70711 0.70711 0 0"/>
+          <body name="omni_rear_right" pos="0 0 -0.135">
+            <joint name="omni_rear_right" class="omni"/>
+            <geom name="rad_rear_right" class="part" mesh="wheel" pos="0 -0.015 0" quat="0.70711 0.70711 0 0" rgba="0 0 0 0"/>
+            <geom name="hub_rear_right" class="visual" type="cylinder" size="0.032 0.005" pos="0 -0.0175 0" quat="0.70711 0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
+            <body name="roller_rear_right_0" pos="0.032 -0.0175 0">
+              <joint class="roller" axis="0 0 1"/>
+              <geom name="roller_rear_right_0" class="roller" fromto="0 0 -0.005 0 0 0.005"/>
+            </body>
+            <body name="roller_rear_right_1" pos="0.03091 -0.0175 0.0082822">
+              <joint class="roller" axis="-0.25882 0 0.96593"/>
+              <geom name="roller_rear_right_1" class="roller" fromto="0.0012941 0 -0.0048296 -0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_2" pos="0.027713 -0.0175 0.016">
+              <joint class="roller" axis="-0.5 0 0.86603"/>
+              <geom name="roller_rear_right_2" class="roller" fromto="0.0025 0 -0.0043301 -0.0025 0 0.0043301"/>
+            </body>
+            <body name="roller_rear_right_3" pos="0.022627 -0.0175 0.022627">
+              <joint class="roller" axis="-0.70711 0 0.70711"/>
+              <geom name="roller_rear_right_3" class="roller" fromto="0.0035355 0 -0.0035355 -0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_4" pos="0.016 -0.0175 0.027713">
+              <joint class="roller" axis="-0.86603 0 0.5"/>
+              <geom name="roller_rear_right_4" class="roller" fromto="0.0043301 0 -0.0025 -0.0043301 0 0.0025"/>
+            </body>
+            <body name="roller_rear_right_5" pos="0.0082822 -0.0175 0.03091">
+              <joint class="roller" axis="-0.96593 0 0.25882"/>
+              <geom name="roller_rear_right_5" class="roller" fromto="0.0048296 0 -0.0012941 -0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_6" pos="0 -0.0175 0.032">
+              <joint class="roller" axis="-1 0 0"/>
+              <geom name="roller_rear_right_6" class="roller" fromto="0.005 0 0 -0.005 0 0"/>
+            </body>
+            <body name="roller_rear_right_7" pos="-0.0082822 -0.0175 0.03091">
+              <joint class="roller" axis="-0.96593 0 -0.25882"/>
+              <geom name="roller_rear_right_7" class="roller" fromto="0.0048296 0 0.0012941 -0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_8" pos="-0.016 -0.0175 0.027713">
+              <joint class="roller" axis="-0.86603 0 -0.5"/>
+              <geom name="roller_rear_right_8" class="roller" fromto="0.0043301 0 0.0025 -0.0043301 0 -0.0025"/>
+            </body>
+            <body name="roller_rear_right_9" pos="-0.022627 -0.0175 0.022627">
+              <joint class="roller" axis="-0.70711 0 -0.70711"/>
+              <geom name="roller_rear_right_9" class="roller" fromto="0.0035355 0 0.0035355 -0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_10" pos="-0.027713 -0.0175 0.016">
+              <joint class="roller" axis="-0.5 0 -0.86603"/>
+              <geom name="roller_rear_right_10" class="roller" fromto="0.0025 0 0.0043301 -0.0025 0 -0.0043301"/>
+            </body>
+            <body name="roller_rear_right_11" pos="-0.03091 -0.0175 0.0082822">
+              <joint class="roller" axis="-0.25882 0 -0.96593"/>
+              <geom name="roller_rear_right_11" class="roller" fromto="0.0012941 0 0.0048296 -0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_12" pos="-0.032 -0.0175 0">
+              <joint class="roller" axis="0 0 -1"/>
+              <geom name="roller_rear_right_12" class="roller" fromto="0 0 0.005 0 0 -0.005"/>
+            </body>
+            <body name="roller_rear_right_13" pos="-0.03091 -0.0175 -0.0082822">
+              <joint class="roller" axis="0.25882 0 -0.96593"/>
+              <geom name="roller_rear_right_13" class="roller" fromto="-0.0012941 0 0.0048296 0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_14" pos="-0.027713 -0.0175 -0.016">
+              <joint class="roller" axis="0.5 0 -0.86603"/>
+              <geom name="roller_rear_right_14" class="roller" fromto="-0.0025 0 0.0043301 0.0025 0 -0.0043301"/>
+            </body>
+            <body name="roller_rear_right_15" pos="-0.022627 -0.0175 -0.022627">
+              <joint class="roller" axis="0.70711 0 -0.70711"/>
+              <geom name="roller_rear_right_15" class="roller" fromto="-0.0035355 0 0.0035355 0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_16" pos="-0.016 -0.0175 -0.027713">
+              <joint class="roller" axis="0.86603 0 -0.5"/>
+              <geom name="roller_rear_right_16" class="roller" fromto="-0.0043301 0 0.0025 0.0043301 0 -0.0025"/>
+            </body>
+            <body name="roller_rear_right_17" pos="-0.0082822 -0.0175 -0.03091">
+              <joint class="roller" axis="0.96593 0 -0.25882"/>
+              <geom name="roller_rear_right_17" class="roller" fromto="-0.0048296 0 0.0012941 0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_18" pos="0 -0.0175 -0.032">
+              <joint class="roller" axis="1 0 0"/>
+              <geom name="roller_rear_right_18" class="roller" fromto="-0.005 0 0 0.005 0 0"/>
+            </body>
+            <body name="roller_rear_right_19" pos="0.0082822 -0.0175 -0.03091">
+              <joint class="roller" axis="0.96593 0 0.25882"/>
+              <geom name="roller_rear_right_19" class="roller" fromto="-0.0048296 0 -0.0012941 0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_20" pos="0.016 -0.0175 -0.027713">
+              <joint class="roller" axis="0.86603 0 0.5"/>
+              <geom name="roller_rear_right_20" class="roller" fromto="-0.0043301 0 -0.0025 0.0043301 0 0.0025"/>
+            </body>
+            <body name="roller_rear_right_21" pos="0.022627 -0.0175 -0.022627">
+              <joint class="roller" axis="0.70711 0 0.70711"/>
+              <geom name="roller_rear_right_21" class="roller" fromto="-0.0035355 0 -0.0035355 0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
+            </body>
+            <body name="roller_rear_right_22" pos="0.027713 -0.0175 -0.016">
+              <joint class="roller" axis="0.5 0 0.86603"/>
+              <geom name="roller_rear_right_22" class="roller" fromto="-0.0025 0 -0.0043301 0.0025 0 0.0043301"/>
+            </body>
+            <body name="roller_rear_right_23" pos="0.03091 -0.0175 -0.0082822">
+              <joint class="roller" axis="0.25882 0 0.96593"/>
+              <geom name="roller_rear_right_23" class="roller" fromto="-0.0012941 0 -0.0048296 0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
+            </body>
+          </body>
         </body>
       </body>
       <!-- legs:end -->

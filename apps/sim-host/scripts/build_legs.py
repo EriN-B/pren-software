@@ -41,6 +41,11 @@ LEG_HOOK = np.array([0.0, 4.0])  # small hole, taken as the spring hook
 # Chosen wheels: 80 mm, driven at the front, omni wheels at the rear (team, 2026-12-04).
 # Keep in step with the wheel/caster sizes and the Rad mesh scale in dog.xml.
 WHEEL_RADIUS = 40.0  # Rad
+# Rear omni wheel: one ring of rollers, assumed (real roller count and width not known).
+# Ring radius + roller radius = WHEEL_RADIUS; keep the roller size in step with dog.xml.
+ROLLERS = 24
+ROLLER_RING = 0.032  # m, axle to roller axis
+ROLLER_HALF = 0.005  # m, half length of the roller's straight part; more rollers, less bump
 
 # Servo angle 0 (auf): the crank points this far below horizontal, so the legs are nearly
 # stretched and the servos can lower the body by about 45 degrees (sitz, platz).
@@ -201,12 +206,26 @@ def build() -> tuple[str, float]:
                 "          </body>",
             ]
         else:
-            # Rear: omni wheels. The wheel is drawn, but touches the floor as a
-            # frictionless ball, so the dog can turn on its driven front wheels.
+            # Rear: omni wheels. A passive wheel carrying a ring of free rollers (axes along
+            # the rim), so it rolls forwards and slips sideways like the real one.
             lines += [
-                f'          <geom name="caster_{name}" class="caster" pos="{fmt(whl - up + tyre)}"/>',
-                f'          <geom name="rad_{name}" class="part" mesh="wheel" pos="{fmt(whl - up + layer("wheel"))}" quat="{wheel_axes}"/>',
+                f'          <body name="omni_{name}" pos="{fmt(whl - up)}">',
+                f'            <joint name="omni_{name}" class="omni"/>',
+                # The Rad mesh only gives the wheel its mass; the hub and rollers are drawn.
+                f'            <geom name="rad_{name}" class="part" mesh="wheel" pos="{fmt(layer("wheel"))}" quat="{wheel_axes}" rgba="0 0 0 0"/>',
+                f'            <geom name="hub_{name}" class="visual" type="cylinder" size="{ROLLER_RING} {ROLLER_HALF}" pos="{fmt(tyre)}" quat="{wheel_axes}" rgba="0.82 0.8 0.76 1"/>',
             ]
+            for i in range(ROLLERS):
+                a = math.tau * i / ROLLERS
+                radial = np.array([math.cos(a), 0, math.sin(a)])
+                tangent = np.array([-math.sin(a), 0, math.cos(a)])
+                lines += [
+                    f'            <body name="roller_{name}_{i}" pos="{fmt(tyre + ROLLER_RING * radial)}">',
+                    f'              <joint class="roller" axis="{fmt(tangent)}"/>',
+                    f'              <geom name="roller_{name}_{i}" class="roller" fromto="{fmt(-ROLLER_HALF * tangent)} {fmt(ROLLER_HALF * tangent)}"{' rgba="0.45 0.45 0.5 1"' if i % 2 else ""}/>',
+                    "            </body>",
+                ]
+            lines += ["          </body>"]
         lines += ["        </body>", "      </body>"]
     height = WHEEL_RADIUS / 1000 - at(wheel)[2]
     return "\n".join(lines), height
