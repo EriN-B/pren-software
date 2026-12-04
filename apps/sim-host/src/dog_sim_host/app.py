@@ -63,13 +63,20 @@ class Simulator:
         link: Where to put the symlink to the virtual serial port.
         with_core: Also run the dog core (needs ``scripts/core-env.sh``).
         webcam: Laptop camera index for the core's gestures, or None.
+        detector: YOLO weights for the core's detector, or None for the core's own.
     """
 
-    def __init__(self, link: Path, with_core: bool, webcam: int | None = 0) -> None:
+    def __init__(
+        self,
+        link: Path,
+        with_core: bool,
+        webcam: int | None = 0,
+        detector: Path | None = None,
+    ) -> None:
         self.world = World()
         self.pico = PicoFirmware(self.world)
         self.uart = PtyLink(link)
-        self.core = CoreRunner(link, webcam) if with_core else None
+        self.core = CoreRunner(link, webcam, detector) if with_core else None
         self._rng = random.Random()
         # The core's camera image: the dog's view, rendered like the viewer's inset.
         self._renderer = (
@@ -380,11 +387,18 @@ def main() -> None:
     parser.add_argument(
         "--webcam", type=int, default=0, help="laptop camera for gestures, -1 for none"
     )
+    parser.add_argument(
+        "--detector",
+        type=Path,
+        help="YOLO weights (e.g. datasets/runs/sim-real/weights/best.pt) for the core's detector",
+    )
     args = parser.parse_args()
+    if args.detector and not args.detector.exists():
+        parser.error(f"--detector: {args.detector} does not exist")
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)  # one line per connection
     simulator = Simulator(
-        args.link, args.core, None if args.webcam < 0 else args.webcam
+        args.link, args.core, None if args.webcam < 0 else args.webcam, args.detector
     )
     try:
         asyncio.run(simulator.run(args.port))

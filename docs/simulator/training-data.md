@@ -68,6 +68,13 @@ First result (2026-11-28, 315 real + 909 rendered training frames, `yolo26n.pt`,
 76 held-out real frames from the same room): bone found in 73 of 73 frames (core's detector
 before: 29), shoes 78 % (before: 0 %), persons 65 % (before: 56 %).
 
+Use the trained weights in the simulator, with the core running on them, or in the tester page:
+
+```bash
+.venv-core/bin/dog-sim --core --detector datasets/runs/sim-real/weights/best.pt
+.venv-core/bin/python apps/sim-host/scripts/bone_tester.py 8765 datasets/runs/sim-real/weights/best.pt
+```
+
 ## Not covered
 
 - Walls, furniture and people in the background: the scene has only a light grey sky.

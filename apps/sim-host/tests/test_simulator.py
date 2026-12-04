@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -292,6 +293,11 @@ def test_core_detections_are_read_from_the_cores_log(tmp_path):
         {"label": "bone", "box": [278.0, 280.0, 362.0, 412.0], "confidence": 0.47},
         {"label": "shoe", "box": [1.0, 2.0, 3.0, 4.0], "confidence": 0.8},
     ]
+
+
+def test_detector_option_is_kept_for_the_core(tmp_path):
+    runner = CoreRunner(tmp_path / "uart", webcam=None, detector=Path("best.pt"))
+    assert runner._detector == Path("best.pt")
 
 
 def test_bone_can_be_placed_sideways():

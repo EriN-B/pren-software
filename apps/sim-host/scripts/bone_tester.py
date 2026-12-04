@@ -4,6 +4,7 @@ Runs the same YOLO model, call and threshold as the core's search (``ObjectModel
 shows every candidate with its confidence, also the ones below the core's 0.30 cut-off.
 
     .venv-core/bin/python apps/sim-host/scripts/bone_tester.py   # then open http://localhost:8765
+    ... bone_tester.py 8765 datasets/runs/sim-real/weights/best.pt   # with your own weights
 """
 
 import base64
@@ -20,7 +21,7 @@ CORE_THRESHOLD = 0.30  # the cut-off in ObjectModel.get_objects
 SHOW_FROM = 0.05  # weaker candidates are noise
 MAX_UPLOAD = 25_000_000
 
-model = ObjectModel()
+model = ObjectModel(sys.argv[2] if len(sys.argv) > 2 else None)  # optional weights
 
 
 def to_camera(image: np.ndarray) -> np.ndarray:

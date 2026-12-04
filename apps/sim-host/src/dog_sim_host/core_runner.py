@@ -7,6 +7,7 @@ the microphone is the laptop's. Needs the core installed, see ``scripts/core-env
 
 import importlib
 import logging
+import functools
 import re
 import threading
 import time
@@ -34,10 +35,14 @@ class CoreRunner:
     Args:
         port: Path of the virtual serial port the core's ``Uart`` opens.
         webcam: OpenCV index of the laptop camera for gestures, or None for none.
+        detector: YOLO weights to use instead of the core's detector, or None.
     """
 
-    def __init__(self, port: Path, webcam: int | None) -> None:
+    def __init__(
+        self, port: Path, webcam: int | None, detector: Path | None = None
+    ) -> None:
         self._port = port
+        self._detector = detector
         self._machine = None
         self.error: str | None = None
         self._detections: deque[tuple[float, dict]] = deque(maxlen=50)
@@ -106,6 +111,12 @@ class CoreRunner:
             # devices in; replace once the core accepts its devices from outside.
             startup.cv2 = SimpleNamespace(VideoCapture=lambda index: self.camera)
             startup.Uart = lambda logger: uart.Uart(port=str(self._port), logger=logger)
+            if self._detector:
+                object_model = importlib.import_module("dog_perception.object_model")
+                startup.ObjectModel = functools.partial(
+                    object_model.ObjectModel, model_path=self._detector
+                )
+                log.info("Detector: %s instead of the core's own", self._detector)
             self._machine = machine.PrenMachine()
             self._machine.activate_initial_state()
         except Exception as error:
