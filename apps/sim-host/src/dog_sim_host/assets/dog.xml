@@ -1,23 +1,23 @@
 <!--
-  The dog robot: body and head from the team's flipchart drawing, legs from the CAD parts
-  of the leg test setup (meshes in assets/meshes/STL, millimetres).
+  The dog robot, built from the team's NX assembly (Roboterhund-BG-01, STEP of 2026-12-04):
+  body, head and legs are the CAD parts (meshes in assets/meshes/STL/cad, millimetres),
+  placed by apps/sim-host/scripts/build_legs.py from assets/cad_layout.json.
 
   Axes: x forwards, y to the dog's left, z up. Units: metres, kilograms, radians.
-  Leg parts come from CAD. Torso, head, tail and all masses are still PLACEHOLDERS;
-  see docs/simulator/robot-model.md for the list and where each one is used.
+  Masses, springs, wheels (a placeholder disc in CAD), tail and camera position are still
+  ASSUMPTIONS; see docs/simulator/robot-model.md for the list.
 
-  Parts from the drawing:
-    torso        box body with emergency stop ("Not") on top and speaker ("Woof!") on the side
-    head         pans on "Servo-Kopf"; carries the camera module, ears and the LED matrix
-    tail         wags on "Servo-Schwanz"
-    4 legs       per leg a four-bar linkage on a mounting plate (Grundkörper): the servo
-                 (MG946R) turns the drive strut (Antriebsstütze), the linkage swings on the
-                 hip axle, the leg (Bein) joins both and carries the wheel (Rad). The leg
-                 stays nearly upright while the servo raises or lowers the body. A tension
-                 spring (Zugfeder) between linkage and leg. Generated from the CAD hole
-                 positions by apps/sim-host/scripts/build_legs.py.
+  Parts:
+    torso        Grundkörper with lid; emergency stop ("Not") on top, speaker on the side
+    head         Kopf-bg-01; pans and tilts on its joint parts, carries camera and LED matrices
+    tail         wags on "Servo-Schwanz" (not in CAD yet)
+    4 legs       per leg a four-bar linkage on its Beinhalter: the servo (MG946R) turns the
+                 drive lever (Antriebshebel), the linkage swings on the hip axle, the leg
+                 (Bein) joins both and carries the wheel. The leg keeps its angle while the
+                 servo raises or lowers the body. A tension spring (assumed) between linkage
+                 and leg.
     front wheels driven by DC motors through the H-bridge, with encoders left/right
-    rear wheels  passive omni wheels, touching the floor as frictionless balls
+    rear wheels  passive omni wheels with free rollers
     sensors      IMU in the torso, ultrasonic sensor on the chest
 -->
 <mujoco model="dog">
@@ -37,9 +37,9 @@
         <geom type="mesh" contype="0" conaffinity="0" density="1250" rgba="0.82 0.8 0.76 1"/>
       </default>
       <default class="servo">
-        <!-- MG946R: about 13 kg cm = 1.3 Nm stall torque at 6 V. Angle 0 = auf (crank
-             40 degrees below horizontal, legs nearly stretched); positive lowers the body.
-             Range from the four-bar: beyond it a leg can snap through. -->
+        <!-- MG946R: about 13 kg cm = 1.3 Nm stall torque at 6 V. Angle 0 = auf (the pose of
+             the CAD assembly); positive lowers the body. Range from the four-bar: beyond it
+             a leg can snap through. -->
         <joint type="hinge" range="-0.6 0.8" damping="0.3"/>
         <position kp="25" forcerange="-1.3 1.3" ctrlrange="-0.6 0.8"/>
       </default>
@@ -65,336 +65,359 @@
         <joint type="hinge" axis="0 1 0" damping="0.01"/>
         <!-- DC gear motor: target wheel speed in rad/s, torque limited. -->
         <velocity kv="0.3" forcerange="-0.6 0.6" ctrlrange="-30 30"/>
-        <!-- Contact shape of the Rad (r 40 mm, team decision 2026-12-04; 5 mm wide like the
-             test setup's Rad, width not yet known); the mesh is drawn on top. -->
-        <geom type="cylinder" size="0.04 0.0025" euler="1.5708 0 0" mass="0.005"
+        <!-- Contact shape of the wheel (r 40 mm, team decision 2026-12-04; 15 mm wide like
+             the CAD placeholder Rad); the mesh is drawn on top. -->
+        <geom type="cylinder" size="0.04 0.0075" euler="1.5708 0 0" mass="0.005"
               friction="1.2 0.01 0.0001" rgba="0.16 0.16 0.18 0"/>
       </default>
     </default>
   </default>
 
   <asset>
-    <mesh name="plate" file="meshes/STL/Grundkörper.stl" scale="0.001 0.001 0.001" inertia="exact"/>
-    <mesh name="plate_mirrored" file="meshes/STL/Grundkörper.stl" scale="0.001 0.001 -0.001" inertia="exact"/>
-    <mesh name="crank" file="meshes/STL/Antriebsstütze.stl" scale="0.001 0.001 0.001" inertia="exact"/>
-    <mesh name="linkage" file="meshes/STL/linkage.stl" scale="0.001 0.001 0.001" inertia="exact"/>
-    <mesh name="leg" file="meshes/STL/Bein.stl" scale="0.001 0.001 0.001" inertia="exact"/>
-    <!-- Rad.stl is the test setup's 40 mm wheel, scaled to the chosen 80 mm (thickness kept). -->
-    <mesh name="wheel" file="meshes/STL/Rad.stl" scale="0.002 0.002 0.001" inertia="exact"/>
+    <!-- cad:begin (generated by apps/sim-host/scripts/build_legs.py) -->
+    <mesh name="antriebshebel_et_01" file="meshes/STL/cad/Antriebshebel-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="bein_hinten_et_01" file="meshes/STL/cad/Bein_hinten-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="bein_vorne_et_01" file="meshes/STL/cad/Bein_vorne-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="beinhalter_et_01" file="meshes/STL/cad/Beinhalter-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="dc_motor_mockup_et_01" file="meshes/STL/cad/Dc_Motor_Mockup-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="grundkoerper" file="meshes/STL/cad/Grundkörper.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="grundkoerper_deckel_et_01" file="meshes/STL/cad/Grundkörper_Deckel-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="led_matrix_mockup_et_01" file="meshes/STL/cad/LED_Matrix_Mockup-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="mg946r_et_01" file="meshes/STL/cad/MG946R-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="rad_placeholder_et_01" file="meshes/STL/cad/Rad_Placeholder-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="kopf_et_01" file="meshes/STL/cad/kopf-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="kopf_gelenk_et_01" file="meshes/STL/cad/kopf_gelenk-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="linkage_et_01" file="meshes/STL/cad/linkage-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="mirror_bein_vorne_et_01" file="meshes/STL/cad/mirror_Bein_vorne-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="mirror_beinhalter_et_01" file="meshes/STL/cad/mirror_Beinhalter-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <mesh name="mirror_linkage_et_01" file="meshes/STL/cad/mirror_linkage-et-01.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <!-- cad:end -->
   </asset>
 
   <worldbody>
-    <body name="dog" childclass="dog" pos="0 0 0.2811">
+    <body name="dog" childclass="dog" pos="0 0 0.1614">
       <freejoint name="root"/>
-      <geom name="torso" type="box" size="0.2 0.09 0.07" mass="2.0"/>
+      <!-- Body (Grundkörper with lid, 350 x 100 x 95 mm in CAD), drawn from its meshes. The
+           mass stands for everything inside (battery, Pi, electronics): still a guess. -->
+      <geom name="torso" type="box" size="0.175 0.05 0.0475" mass="2.0" rgba="0 0 0 0"/>
       <site name="imu" pos="0 0 0" size="0.01"/>
       <!-- Ultrasonic sensor on the chest, looking forwards (a rangefinder measures along +z of its site). -->
-      <site name="sonar" pos="0.201 0 -0.035" zaxis="1 0 0" size="0.008"/>
-      <geom name="sonar_left" class="visual" type="cylinder" size="0.012 0.004" pos="0.203 0.025 -0.035" zaxis="1 0 0" rgba="0.75 0.77 0.8 1"/>
-      <geom name="sonar_right" class="visual" type="cylinder" size="0.012 0.004" pos="0.203 -0.025 -0.035" zaxis="1 0 0" rgba="0.75 0.77 0.8 1"/>
-      <geom name="emergency_stop" class="visual" type="cylinder" size="0.022 0.008" pos="0.02 0 0.075" rgba="0.85 0.12 0.1 1"/>
-      <geom name="speaker" class="visual" type="cylinder" size="0.03 0.003" pos="0.12 0.091 0" zaxis="0 1 0" rgba="0.3 0.3 0.32 1"/>
+      <site name="sonar" pos="0.176 0 -0.02" zaxis="1 0 0" size="0.008"/>
+      <geom name="sonar_left" class="visual" type="cylinder" size="0.012 0.004" pos="0.178 0.025 -0.02" zaxis="1 0 0" rgba="0.75 0.77 0.8 1"/>
+      <geom name="sonar_right" class="visual" type="cylinder" size="0.012 0.004" pos="0.178 -0.025 -0.02" zaxis="1 0 0" rgba="0.75 0.77 0.8 1"/>
+      <geom name="emergency_stop" class="visual" type="cylinder" size="0.022 0.008" pos="-0.06 0 0.0555" rgba="0.85 0.12 0.1 1"/>
+      <geom name="speaker" class="visual" type="cylinder" size="0.03 0.003" pos="0 0.051 0" zaxis="0 1 0" rgba="0.3 0.3 0.32 1"/>
 
-      <body name="head" pos="0.19 0 0.07">
+      <!-- Head from CAD (Kopf-bg-01), pivoting on its joint parts (kopf_gelenk). -->
+      <!-- head:begin (generated by apps/sim-host/scripts/build_legs.py) -->
+      <body name="head" pos="0.14942 -0.00017844 0.070586">
+        <geom name="head_kopf_et_01_0" class="visual" type="mesh" mesh="kopf_et_01" pos="-0.035013 -2.1563e-05 0.054914" quat="0.5 0.5 0.5 0.5"/>
+        <geom name="head_led_matrix_mockup_et_01_1" class="visual" type="mesh" mesh="led_matrix_mockup_et_01" pos="0.037987 -0.029022 0.088914" quat="0.5 0.5 0.5 0.5"/>
+        <geom name="head_led_matrix_mockup_et_01_2" class="visual" type="mesh" mesh="led_matrix_mockup_et_01" pos="0.037987 0.0089784 0.088914" quat="0.5 0.5 0.5 0.5"/>
+        <geom name="head_kopf_gelenk_et_01_3" class="visual" type="mesh" mesh="kopf_gelenk_et_01" pos="-1.2783e-05 -0.010022 -0.0040855" quat="0 0 0.70711 -0.70711"/>
+        <geom name="head_kopf_gelenk_et_01_4" class="visual" type="mesh" mesh="kopf_gelenk_et_01" pos="-1.2783e-05 0.0099784 -0.0040855" quat="0.70711 -0.70711 0 0"/>
+        <geom name="head_kopf_gelenk_et_01_5" class="visual" type="mesh" mesh="kopf_gelenk_et_01" pos="-1.2783e-05 -0.015822 -0.0040855" quat="0.70711 0.70711 0 0"/>
+        <geom name="head_kopf_gelenk_et_01_6" class="visual" type="mesh" mesh="kopf_gelenk_et_01" pos="-1.2783e-05 0.016178 -0.0040855" quat="0 0 0.70711 0.70711"/>
+        <geom name="skull" type="box" size="0.065 0.035 0.059" pos="0.03 0 0.074" mass="0.3" rgba="0 0 0 0"/>
+      <!-- head:end -->
         <joint name="neck" type="hinge" axis="0 0 1" range="-0.8 0.8" damping="0.05"/>
         <joint name="neck_tilt" type="hinge" axis="0 1 0" range="-0.35 0.85" damping="0.15"/>
-        <geom name="neck" type="capsule" fromto="0 0 0 0.04 0 0.04" size="0.025" mass="0.05"/>
-        <geom name="skull" type="box" size="0.06 0.05 0.045" pos="0.07 0 0.06" mass="0.2"/>
-        <geom name="snout" type="box" size="0.035 0.035 0.025" pos="0.15 0 0.04" mass="0.03"/>
-        <geom name="nose" class="visual" type="sphere" size="0.012" pos="0.186 0 0.05" rgba="0.1 0.1 0.1 1"/>
-        <geom name="ear_left" class="visual" type="capsule" fromto="0.05 0.035 0.1 0.03 0.06 0.14" size="0.01"/>
-        <geom name="ear_right" class="visual" type="capsule" fromto="0.05 -0.035 0.1 0.03 -0.06 0.14" size="0.01"/>
-        <geom name="eye_left" class="visual" type="sphere" size="0.008" pos="0.128 0.03 0.08" rgba="0.08 0.08 0.1 1"/>
-        <geom name="eye_right" class="visual" type="sphere" size="0.008" pos="0.128 -0.03 0.08" rgba="0.08 0.08 0.1 1"/>
-        <!-- Camera module on top of the snout. In an eye socket the snout would hide a quarter of the image. -->
-        <geom name="camera_lens" class="visual" type="cylinder" size="0.009 0.004" pos="0.17 0 0.068" zaxis="1 0 -0.36" rgba="0.05 0.2 0.35 1"/>
-        <geom name="led_matrix" class="visual" type="box" size="0.03 0.001 0.02" pos="0.07 0.0505 0.06" rgba="0.1 0.45 0.25 1"/>
-        <!-- Raspberry Pi camera v2: 62 x 49 degree field of view, tilted 20 degrees down so the
-             floor close to the dog is in view (straight ahead it would miss the first 1.2 m).
-             A MuJoCo camera looks along -z; xyaxes gives image right and image up. -->
-        <camera name="eye" pos="0.175 0 0.07" xyaxes="0 -1 0 0.342 0 0.94" fovy="48.8"/>
+        <!-- Assumption: the camera module sits on top of the snout tip, like in the first
+             model (not yet placed in CAD). Raspberry Pi camera v2: 62 x 49 degree field of view, tilted
+             20 degrees down so the floor close to the dog is in view. A MuJoCo camera looks
+             along -z; xyaxes gives image right and image up. -->
+        <geom name="camera_lens" class="visual" type="cylinder" size="0.009 0.004" pos="0.09 0 0.045" zaxis="1 0 -0.36" rgba="0.05 0.2 0.35 1"/>
+        <camera name="eye" pos="0.093 0 0.047" xyaxes="0 -1 0 0.342 0 0.94" fovy="48.8"/>
       </body>
 
-      <body name="tail" pos="-0.2 0 0.06">
+      <body name="tail" pos="-0.176 0 0.03">
         <joint name="tail" type="hinge" axis="0 0 1" range="-0.9 0.9" damping="0.01"/>
         <geom name="tail" type="capsule" fromto="0 0 0 -0.05 0 0.12" size="0.012" mass="0.03"/>
       </body>
 
       <!-- legs:begin (generated by apps/sim-host/scripts/build_legs.py; edit that, not this) -->
-      <geom name="plate_front_left" class="part" mesh="plate_mirrored" pos="0.15757 0.1 -0.083424" quat="0.69712 0.69712 -0.11843 0.11843"/>
-      <body name="crank_front_left" pos="0.088955 0.12 -0.081104">
-        <joint name="servo_front_left" class="servo" axis="0 -1 0"/>
-        <geom name="crank_front_left" class="part" mesh="crank" pos="0 -0.004 0" quat="-0.24184 0.24184 0.66446 0.66446"/>
-        <site name="crank_end_front_left" pos="0.082273 0 -0.069035"/>
+      <geom name="cad_grundkoerper" class="visual" type="mesh" mesh="grundkoerper" pos="0.175 -0.05 0.0475" quat="0 0 1 0"/>
+      <geom name="cad_grundkoerper_deckel_et_01" class="visual" type="mesh" mesh="grundkoerper_deckel_et_01" pos="-0.175 -0.05 -0.0475" quat="1 0 0 0"/>
+      <geom name="plate_front_left" class="part" type="mesh" mesh="beinhalter_et_01" pos="0.1032 0.05 -0.0375" quat="0 0 0.70711 0.70711"/>
+      <geom name="servo_case_front_left" class="visual" type="mesh" mesh="mg946r_et_01" pos="0.14 0.0231 0.00803" quat="0.70711 0 0.70711 0"/>
+      <body name="crank_front_left" pos="0.14002 0.0739 -0.0024145">
+        <joint name="servo_front_left" class="servo" axis="0 1 0"/>
+        <geom name="crank_front_left" class="part" type="mesh" mesh="antriebshebel_et_01" pos="-0.048349 0.005 -0.057597" quat="0.64086 0.64086 -0.29884 0.29884"/>
+        <site name="crank_end_front_left" pos="-0.0483 0 -0.0576"/>
       </body>
-      <body name="linkage_front_left" pos="0.1 0.12 -0.04">
+      <body name="linkage_front_left" pos="0.12322 0.0739 0.022486">
         <joint name="hip_front_left" class="pin"/>
-        <geom name="linkage_front_left" class="part" mesh="linkage" pos="0 -0.007 0" quat="-0.25846 0.25846 0.65818 0.65818"/>
-        <site name="spring_link_front_left" pos="0.04156 0 -0.033132"/>
-        <body name="leg_front_left" pos="0.071228 0 -0.066139">
+        <geom name="linkage_front_left" class="part" type="mesh" mesh="linkage_et_01" pos="-2.4326e-05 0.005 1.445e-05" quat="0.63582 0.63582 -0.30941 0.30941"/>
+        <site name="spring_link_front_left" pos="-0.021 0 -0.02675"/>
+        <body name="leg_front_left" pos="-0.042 0 -0.0535">
           <joint name="knee_front_left" class="knee"/>
-          <geom name="leg_front_left" class="part" mesh="leg" pos="0.0075 0.004 0.025" quat="0.5 -0.5 0.5 0.5"/>
-          <site name="leg_attach_front_left" pos="0 0 -0.044"/>
-          <site name="spring_leg_front_left" pos="0.0035 0 0.025"/>
-          <body name="wheel_left" pos="0 0 -0.135">
+          <geom name="leg_front_left" class="part" type="mesh" mesh="bein_vorne_et_01" pos="-0.01788 -0.0052 -0.0064799" quat="0.57871 0.57871 0.40632 -0.40632"/>
+          <site name="leg_attach_front_left" pos="0.0105 0 -0.029"/>
+          <site name="spring_leg_front_left" pos="-0.0068088 0 0.018805"/>
+          <geom name="motor_front_left" class="part" type="mesh" mesh="dc_motor_mockup_et_01" pos="-0.019617 -0.0152 -0.069914" quat="0.50001 0.50001 0.49999 -0.49999"/>
+          <body name="wheel_left" pos="0.0321 0.0038 -0.0889">
             <joint name="wheel_left" class="wheel"/>
-            <geom name="wheel_left" class="wheel" pos="0 0.0175 0"/>
-            <geom name="rad_front_left" class="part" mesh="wheel" pos="0 0.015 0" quat="0.70711 -0.70711 0 0"/>
+            <geom name="wheel_left" class="wheel"/>
+            <geom name="rad_front_left" class="part" type="mesh" mesh="rad_placeholder_et_01" pos="-1.595e-05 -0.0075 -1.085e-05" quat="0.50001 -0.50001 0.49999 0.49999"/>
           </body>
         </body>
       </body>
-      <geom name="plate_front_right" class="part" mesh="plate" pos="0.15757 -0.1 -0.083424" quat="0.69712 0.69712 -0.11843 0.11843"/>
-      <body name="crank_front_right" pos="0.088955 -0.12 -0.081104">
-        <joint name="servo_front_right" class="servo" axis="0 -1 0"/>
-        <geom name="crank_front_right" class="part" mesh="crank" pos="0 0.004 0" quat="0.24184 0.24184 -0.66446 0.66446"/>
-        <site name="crank_end_front_right" pos="0.082273 0 -0.069035"/>
+      <geom name="plate_front_right" class="part" type="mesh" mesh="mirror_beinhalter_et_01" pos="0.31003 -0.1662 -0.66168" quat="0 0 -0.70711 0.70711"/>
+      <geom name="servo_case_front_right" class="visual" type="mesh" mesh="mg946r_et_01" pos="0.14 -0.0231 0.00803" quat="0 -0.70711 0 0.70711"/>
+      <body name="crank_front_right" pos="0.14002 -0.0739 -0.0024145">
+        <joint name="servo_front_right" class="servo" axis="0 1 0"/>
+        <geom name="crank_front_right" class="part" type="mesh" mesh="antriebshebel_et_01" pos="-0.049966 -0.005 -0.056201" quat="0.64504 -0.64504 -0.2897 -0.2897"/>
+        <site name="crank_end_front_right" pos="-0.05 0 -0.0562"/>
       </body>
-      <body name="linkage_front_right" pos="0.1 -0.12 -0.04">
+      <body name="linkage_front_right" pos="0.12322 -0.0739 0.022486">
         <joint name="hip_front_right" class="pin"/>
-        <geom name="linkage_front_right" class="part" mesh="linkage" pos="0 0.007 0" quat="0.25846 0.25846 -0.65818 0.65818"/>
-        <site name="spring_link_front_right" pos="0.036117 0 -0.038995"/>
-        <body name="leg_front_right" pos="0.071228 0 -0.066139">
+        <geom name="linkage_front_right" class="part" type="mesh" mesh="mirror_linkage_et_01" pos="0.46461 -0.1766 0.15873" quat="0.69818 -0.69818 0.11197 0.11197"/>
+        <site name="spring_link_front_right" pos="-0.02185 0 -0.0261"/>
+        <body name="leg_front_right" pos="-0.0437 0 -0.0522">
           <joint name="knee_front_right" class="knee"/>
-          <geom name="leg_front_right" class="part" mesh="leg" pos="-0.0075 -0.004 0.025" quat="-0.5 -0.5 -0.5 0.5"/>
-          <site name="leg_attach_front_right" pos="0 0 -0.044"/>
-          <site name="spring_leg_front_right" pos="-0.0035 0 0.025"/>
-          <body name="wheel_right" pos="0 0 -0.135">
+          <geom name="leg_front_right" class="part" type="mesh" mesh="mirror_bein_vorne_et_01" pos="0.16923 -0.1864 -0.52231" quat="-0.33568 0.33568 0.62235 0.62235"/>
+          <site name="leg_attach_front_right" pos="0.0105 0 -0.0289"/>
+          <site name="spring_leg_front_right" pos="-0.0068296 0 0.018798"/>
+          <geom name="motor_front_right" class="part" type="mesh" mesh="dc_motor_mockup_et_01" pos="-0.019331 0.0152 -0.10789" quat="-0.49935 0.49935 0.50065 0.50065"/>
+          <body name="wheel_right" pos="0.0323 -0.0038 -0.0888">
             <joint name="wheel_right" class="wheel"/>
-            <geom name="wheel_right" class="wheel" pos="0 -0.0175 0"/>
-            <geom name="rad_front_right" class="part" mesh="wheel" pos="0 -0.015 0" quat="0.70711 0.70711 0 0"/>
+            <geom name="wheel_right" class="wheel"/>
+            <geom name="rad_front_right" class="part" type="mesh" mesh="rad_placeholder_et_01" pos="1.9281e-05 0.0075 4.0478e-05" quat="0.49935 0.49935 -0.50065 0.50065"/>
           </body>
         </body>
       </body>
-      <geom name="plate_rear_left" class="part" mesh="plate" pos="-0.15757 0.1 -0.083424" quat="-0.11843 0.11843 0.69712 0.69712"/>
-      <body name="crank_rear_left" pos="-0.088955 0.12 -0.081104">
-        <joint name="servo_rear_left" class="servo" axis="0 1 0"/>
-        <geom name="crank_rear_left" class="part" mesh="crank" pos="0 -0.004 0" quat="0.66446 -0.66446 -0.24184 -0.24184"/>
-        <site name="crank_end_rear_left" pos="-0.082273 0 -0.069035"/>
+      <geom name="plate_rear_left" class="part" type="mesh" mesh="mirror_beinhalter_et_01" pos="-0.31003 0.1662 -0.66168" quat="0.70711 -0.70711 0 0"/>
+      <geom name="servo_case_rear_left" class="visual" type="mesh" mesh="mg946r_et_01" pos="-0.14 0.0231 0.00803" quat="0.70711 0 0.70711 0"/>
+      <body name="crank_rear_left" pos="-0.13998 0.0739 -0.0024145">
+        <joint name="servo_rear_left" class="servo" axis="0 -1 0"/>
+        <geom name="crank_rear_left" class="part" type="mesh" mesh="antriebshebel_et_01" pos="0.043821 0.005 -0.061076" quat="0.3228 0.3228 -0.62913 0.62913"/>
+        <site name="crank_end_rear_left" pos="0.0438 0 -0.0611"/>
       </body>
-      <body name="linkage_rear_left" pos="-0.1 0.12 -0.04">
+      <body name="linkage_rear_left" pos="-0.12318 0.0743 0.022486">
         <joint name="hip_rear_left" class="pin"/>
-        <geom name="linkage_rear_left" class="part" mesh="linkage" pos="0 -0.007 0" quat="0.65818 -0.65818 -0.25846 -0.25846"/>
-        <site name="spring_link_rear_left" pos="-0.036117 0 -0.038995"/>
-        <body name="leg_rear_left" pos="-0.071228 0 -0.066139">
+        <geom name="linkage_rear_left" class="part" type="mesh" mesh="linkage_et_01" pos="-2.4326e-05 0.005 1.445e-05" quat="0.33631 0.33631 -0.62201 0.62201"/>
+        <site name="spring_link_rear_left" pos="0.0186 0 -0.02845"/>
+        <body name="leg_rear_left" pos="0.0372 0 -0.0569">
           <joint name="knee_rear_left" class="knee"/>
-          <geom name="leg_rear_left" class="part" mesh="leg" pos="0.0075 0.004 0.025" quat="0.5 -0.5 0.5 0.5"/>
-          <site name="leg_attach_rear_left" pos="0 0 -0.044"/>
-          <site name="spring_leg_rear_left" pos="0.0035 0 0.025"/>
-          <body name="omni_rear_left" pos="0 0 -0.135">
+          <geom name="leg_rear_left" class="part" type="mesh" mesh="bein_hinten_et_01" pos="-0.017892 -0.0052 0.0062813" quat="0.40879 0.40879 0.57697 -0.57697"/>
+          <site name="leg_attach_rear_left" pos="-0.0102 -0.0004 -0.0291"/>
+          <site name="spring_leg_rear_left" pos="0.0066151 0.00025942 0.018873"/>
+          <body name="omni_rear_left" pos="-0.0313 0.0025 -0.0892">
             <joint name="omni_rear_left" class="omni"/>
-            <geom name="rad_rear_left" class="part" mesh="wheel" pos="0 0.015 0" quat="0.70711 -0.70711 0 0" rgba="0 0 0 0"/>
-            <geom name="hub_rear_left" class="visual" type="cylinder" size="0.032 0.005" pos="0 0.0175 0" quat="0.70711 -0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
-            <body name="roller_rear_left_0" pos="0.032 0.0175 0">
+            <geom name="rad_rear_left" class="part" type="mesh" mesh="rad_placeholder_et_01" pos="1.1348e-06 0.0075 2.7111e-05" quat="0.51258 0.51258 0.48709 -0.48709" rgba="0 0 0 0"/>
+            <geom name="hub_rear_left" class="visual" type="cylinder" size="0.032 0.005" quat="0.70711 0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
+            <body name="roller_rear_left_0" pos="0.032 0 0">
               <joint class="roller" axis="0 0 1"/>
               <geom name="roller_rear_left_0" class="roller" fromto="0 0 -0.005 0 0 0.005"/>
             </body>
-            <body name="roller_rear_left_1" pos="0.03091 0.0175 0.0082822">
+            <body name="roller_rear_left_1" pos="0.03091 0 0.0082822">
               <joint class="roller" axis="-0.25882 0 0.96593"/>
               <geom name="roller_rear_left_1" class="roller" fromto="0.0012941 0 -0.0048296 -0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_2" pos="0.027713 0.0175 0.016">
+            <body name="roller_rear_left_2" pos="0.027713 0 0.016">
               <joint class="roller" axis="-0.5 0 0.86603"/>
               <geom name="roller_rear_left_2" class="roller" fromto="0.0025 0 -0.0043301 -0.0025 0 0.0043301"/>
             </body>
-            <body name="roller_rear_left_3" pos="0.022627 0.0175 0.022627">
+            <body name="roller_rear_left_3" pos="0.022627 0 0.022627">
               <joint class="roller" axis="-0.70711 0 0.70711"/>
               <geom name="roller_rear_left_3" class="roller" fromto="0.0035355 0 -0.0035355 -0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_4" pos="0.016 0.0175 0.027713">
+            <body name="roller_rear_left_4" pos="0.016 0 0.027713">
               <joint class="roller" axis="-0.86603 0 0.5"/>
               <geom name="roller_rear_left_4" class="roller" fromto="0.0043301 0 -0.0025 -0.0043301 0 0.0025"/>
             </body>
-            <body name="roller_rear_left_5" pos="0.0082822 0.0175 0.03091">
+            <body name="roller_rear_left_5" pos="0.0082822 0 0.03091">
               <joint class="roller" axis="-0.96593 0 0.25882"/>
               <geom name="roller_rear_left_5" class="roller" fromto="0.0048296 0 -0.0012941 -0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_6" pos="0 0.0175 0.032">
+            <body name="roller_rear_left_6" pos="0 0 0.032">
               <joint class="roller" axis="-1 0 0"/>
               <geom name="roller_rear_left_6" class="roller" fromto="0.005 0 0 -0.005 0 0"/>
             </body>
-            <body name="roller_rear_left_7" pos="-0.0082822 0.0175 0.03091">
+            <body name="roller_rear_left_7" pos="-0.0082822 0 0.03091">
               <joint class="roller" axis="-0.96593 0 -0.25882"/>
               <geom name="roller_rear_left_7" class="roller" fromto="0.0048296 0 0.0012941 -0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_8" pos="-0.016 0.0175 0.027713">
+            <body name="roller_rear_left_8" pos="-0.016 0 0.027713">
               <joint class="roller" axis="-0.86603 0 -0.5"/>
               <geom name="roller_rear_left_8" class="roller" fromto="0.0043301 0 0.0025 -0.0043301 0 -0.0025"/>
             </body>
-            <body name="roller_rear_left_9" pos="-0.022627 0.0175 0.022627">
+            <body name="roller_rear_left_9" pos="-0.022627 0 0.022627">
               <joint class="roller" axis="-0.70711 0 -0.70711"/>
               <geom name="roller_rear_left_9" class="roller" fromto="0.0035355 0 0.0035355 -0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_10" pos="-0.027713 0.0175 0.016">
+            <body name="roller_rear_left_10" pos="-0.027713 0 0.016">
               <joint class="roller" axis="-0.5 0 -0.86603"/>
               <geom name="roller_rear_left_10" class="roller" fromto="0.0025 0 0.0043301 -0.0025 0 -0.0043301"/>
             </body>
-            <body name="roller_rear_left_11" pos="-0.03091 0.0175 0.0082822">
+            <body name="roller_rear_left_11" pos="-0.03091 0 0.0082822">
               <joint class="roller" axis="-0.25882 0 -0.96593"/>
               <geom name="roller_rear_left_11" class="roller" fromto="0.0012941 0 0.0048296 -0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_12" pos="-0.032 0.0175 0">
+            <body name="roller_rear_left_12" pos="-0.032 0 0">
               <joint class="roller" axis="0 0 -1"/>
               <geom name="roller_rear_left_12" class="roller" fromto="0 0 0.005 0 0 -0.005"/>
             </body>
-            <body name="roller_rear_left_13" pos="-0.03091 0.0175 -0.0082822">
+            <body name="roller_rear_left_13" pos="-0.03091 0 -0.0082822">
               <joint class="roller" axis="0.25882 0 -0.96593"/>
               <geom name="roller_rear_left_13" class="roller" fromto="-0.0012941 0 0.0048296 0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_14" pos="-0.027713 0.0175 -0.016">
+            <body name="roller_rear_left_14" pos="-0.027713 0 -0.016">
               <joint class="roller" axis="0.5 0 -0.86603"/>
               <geom name="roller_rear_left_14" class="roller" fromto="-0.0025 0 0.0043301 0.0025 0 -0.0043301"/>
             </body>
-            <body name="roller_rear_left_15" pos="-0.022627 0.0175 -0.022627">
+            <body name="roller_rear_left_15" pos="-0.022627 0 -0.022627">
               <joint class="roller" axis="0.70711 0 -0.70711"/>
               <geom name="roller_rear_left_15" class="roller" fromto="-0.0035355 0 0.0035355 0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_16" pos="-0.016 0.0175 -0.027713">
+            <body name="roller_rear_left_16" pos="-0.016 0 -0.027713">
               <joint class="roller" axis="0.86603 0 -0.5"/>
               <geom name="roller_rear_left_16" class="roller" fromto="-0.0043301 0 0.0025 0.0043301 0 -0.0025"/>
             </body>
-            <body name="roller_rear_left_17" pos="-0.0082822 0.0175 -0.03091">
+            <body name="roller_rear_left_17" pos="-0.0082822 0 -0.03091">
               <joint class="roller" axis="0.96593 0 -0.25882"/>
               <geom name="roller_rear_left_17" class="roller" fromto="-0.0048296 0 0.0012941 0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_18" pos="0 0.0175 -0.032">
+            <body name="roller_rear_left_18" pos="0 0 -0.032">
               <joint class="roller" axis="1 0 0"/>
               <geom name="roller_rear_left_18" class="roller" fromto="-0.005 0 0 0.005 0 0"/>
             </body>
-            <body name="roller_rear_left_19" pos="0.0082822 0.0175 -0.03091">
+            <body name="roller_rear_left_19" pos="0.0082822 0 -0.03091">
               <joint class="roller" axis="0.96593 0 0.25882"/>
               <geom name="roller_rear_left_19" class="roller" fromto="-0.0048296 0 -0.0012941 0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_20" pos="0.016 0.0175 -0.027713">
+            <body name="roller_rear_left_20" pos="0.016 0 -0.027713">
               <joint class="roller" axis="0.86603 0 0.5"/>
               <geom name="roller_rear_left_20" class="roller" fromto="-0.0043301 0 -0.0025 0.0043301 0 0.0025"/>
             </body>
-            <body name="roller_rear_left_21" pos="0.022627 0.0175 -0.022627">
+            <body name="roller_rear_left_21" pos="0.022627 0 -0.022627">
               <joint class="roller" axis="0.70711 0 0.70711"/>
               <geom name="roller_rear_left_21" class="roller" fromto="-0.0035355 0 -0.0035355 0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_left_22" pos="0.027713 0.0175 -0.016">
+            <body name="roller_rear_left_22" pos="0.027713 0 -0.016">
               <joint class="roller" axis="0.5 0 0.86603"/>
               <geom name="roller_rear_left_22" class="roller" fromto="-0.0025 0 -0.0043301 0.0025 0 0.0043301"/>
             </body>
-            <body name="roller_rear_left_23" pos="0.03091 0.0175 -0.0082822">
+            <body name="roller_rear_left_23" pos="0.03091 0 -0.0082822">
               <joint class="roller" axis="0.25882 0 0.96593"/>
               <geom name="roller_rear_left_23" class="roller" fromto="-0.0012941 0 -0.0048296 0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
           </body>
         </body>
       </body>
-      <geom name="plate_rear_right" class="part" mesh="plate_mirrored" pos="-0.15757 -0.1 -0.083424" quat="-0.11843 0.11843 0.69712 0.69712"/>
-      <body name="crank_rear_right" pos="-0.088955 -0.12 -0.081104">
-        <joint name="servo_rear_right" class="servo" axis="0 1 0"/>
-        <geom name="crank_rear_right" class="part" mesh="crank" pos="0 0.004 0" quat="0.66446 0.66446 -0.24184 0.24184"/>
-        <site name="crank_end_rear_right" pos="-0.082273 0 -0.069035"/>
+      <geom name="plate_rear_right" class="part" type="mesh" mesh="beinhalter_et_01" pos="-0.1032 -0.05 -0.0375" quat="0.70711 0.70711 0 0"/>
+      <geom name="servo_case_rear_right" class="visual" type="mesh" mesh="mg946r_et_01" pos="-0.14 -0.0231 0.00803" quat="0 0.70711 0 -0.70711"/>
+      <body name="crank_rear_right" pos="-0.13998 -0.0739 -0.0024145">
+        <joint name="servo_rear_right" class="servo" axis="0 -1 0"/>
+        <geom name="crank_rear_right" class="part" type="mesh" mesh="antriebshebel_et_01" pos="0.043821 -0.005 -0.061076" quat="-0.3228 0.3228 0.62913 0.62913"/>
+        <site name="crank_end_rear_right" pos="0.0438 0 -0.0611"/>
       </body>
-      <body name="linkage_rear_right" pos="-0.1 -0.12 -0.04">
+      <body name="linkage_rear_right" pos="-0.12318 -0.0743 0.022486">
         <joint name="hip_rear_right" class="pin"/>
-        <geom name="linkage_rear_right" class="part" mesh="linkage" pos="0 0.007 0" quat="0.65818 0.65818 -0.25846 0.25846"/>
-        <site name="spring_link_rear_right" pos="-0.04156 0 -0.033132"/>
-        <body name="leg_rear_right" pos="-0.071228 0 -0.066139">
+        <geom name="linkage_rear_right" class="part" type="mesh" mesh="linkage_et_01" pos="-2.4326e-05 -0.005 1.445e-05" quat="-0.33631 0.33631 0.62201 0.62201"/>
+        <site name="spring_link_rear_right" pos="0.0186 0 -0.02845"/>
+        <body name="leg_rear_right" pos="0.0372 0 -0.0569">
           <joint name="knee_rear_right" class="knee"/>
-          <geom name="leg_rear_right" class="part" mesh="leg" pos="-0.0075 -0.004 0.025" quat="-0.5 -0.5 -0.5 0.5"/>
-          <site name="leg_attach_rear_right" pos="0 0 -0.044"/>
-          <site name="spring_leg_rear_right" pos="-0.0035 0 0.025"/>
-          <body name="omni_rear_right" pos="0 0 -0.135">
+          <geom name="leg_rear_right" class="part" type="mesh" mesh="bein_hinten_et_01" pos="0.017958 0.0052 -0.0063177" quat="0.40879 -0.40879 0.57697 0.57697"/>
+          <site name="leg_attach_rear_right" pos="-0.0102 0.0004 -0.0291"/>
+          <site name="spring_leg_rear_right" pos="0.0066151 -0.00025942 0.018873"/>
+          <body name="omni_rear_right" pos="-0.0313 -0.0025 -0.0892">
             <joint name="omni_rear_right" class="omni"/>
-            <geom name="rad_rear_right" class="part" mesh="wheel" pos="0 -0.015 0" quat="0.70711 0.70711 0 0" rgba="0 0 0 0"/>
-            <geom name="hub_rear_right" class="visual" type="cylinder" size="0.032 0.005" pos="0 -0.0175 0" quat="0.70711 0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
-            <body name="roller_rear_right_0" pos="0.032 -0.0175 0">
+            <geom name="rad_rear_right" class="part" type="mesh" mesh="rad_placeholder_et_01" pos="1.1348e-06 -0.0075 2.7111e-05" quat="0.28959 -0.28959 0.64509 0.64509" rgba="0 0 0 0"/>
+            <geom name="hub_rear_right" class="visual" type="cylinder" size="0.032 0.005" quat="0.70711 -0.70711 0 0" rgba="0.82 0.8 0.76 1"/>
+            <body name="roller_rear_right_0" pos="0.032 0 0">
               <joint class="roller" axis="0 0 1"/>
               <geom name="roller_rear_right_0" class="roller" fromto="0 0 -0.005 0 0 0.005"/>
             </body>
-            <body name="roller_rear_right_1" pos="0.03091 -0.0175 0.0082822">
+            <body name="roller_rear_right_1" pos="0.03091 0 0.0082822">
               <joint class="roller" axis="-0.25882 0 0.96593"/>
               <geom name="roller_rear_right_1" class="roller" fromto="0.0012941 0 -0.0048296 -0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_2" pos="0.027713 -0.0175 0.016">
+            <body name="roller_rear_right_2" pos="0.027713 0 0.016">
               <joint class="roller" axis="-0.5 0 0.86603"/>
               <geom name="roller_rear_right_2" class="roller" fromto="0.0025 0 -0.0043301 -0.0025 0 0.0043301"/>
             </body>
-            <body name="roller_rear_right_3" pos="0.022627 -0.0175 0.022627">
+            <body name="roller_rear_right_3" pos="0.022627 0 0.022627">
               <joint class="roller" axis="-0.70711 0 0.70711"/>
               <geom name="roller_rear_right_3" class="roller" fromto="0.0035355 0 -0.0035355 -0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_4" pos="0.016 -0.0175 0.027713">
+            <body name="roller_rear_right_4" pos="0.016 0 0.027713">
               <joint class="roller" axis="-0.86603 0 0.5"/>
               <geom name="roller_rear_right_4" class="roller" fromto="0.0043301 0 -0.0025 -0.0043301 0 0.0025"/>
             </body>
-            <body name="roller_rear_right_5" pos="0.0082822 -0.0175 0.03091">
+            <body name="roller_rear_right_5" pos="0.0082822 0 0.03091">
               <joint class="roller" axis="-0.96593 0 0.25882"/>
               <geom name="roller_rear_right_5" class="roller" fromto="0.0048296 0 -0.0012941 -0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_6" pos="0 -0.0175 0.032">
+            <body name="roller_rear_right_6" pos="0 0 0.032">
               <joint class="roller" axis="-1 0 0"/>
               <geom name="roller_rear_right_6" class="roller" fromto="0.005 0 0 -0.005 0 0"/>
             </body>
-            <body name="roller_rear_right_7" pos="-0.0082822 -0.0175 0.03091">
+            <body name="roller_rear_right_7" pos="-0.0082822 0 0.03091">
               <joint class="roller" axis="-0.96593 0 -0.25882"/>
               <geom name="roller_rear_right_7" class="roller" fromto="0.0048296 0 0.0012941 -0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_8" pos="-0.016 -0.0175 0.027713">
+            <body name="roller_rear_right_8" pos="-0.016 0 0.027713">
               <joint class="roller" axis="-0.86603 0 -0.5"/>
               <geom name="roller_rear_right_8" class="roller" fromto="0.0043301 0 0.0025 -0.0043301 0 -0.0025"/>
             </body>
-            <body name="roller_rear_right_9" pos="-0.022627 -0.0175 0.022627">
+            <body name="roller_rear_right_9" pos="-0.022627 0 0.022627">
               <joint class="roller" axis="-0.70711 0 -0.70711"/>
               <geom name="roller_rear_right_9" class="roller" fromto="0.0035355 0 0.0035355 -0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_10" pos="-0.027713 -0.0175 0.016">
+            <body name="roller_rear_right_10" pos="-0.027713 0 0.016">
               <joint class="roller" axis="-0.5 0 -0.86603"/>
               <geom name="roller_rear_right_10" class="roller" fromto="0.0025 0 0.0043301 -0.0025 0 -0.0043301"/>
             </body>
-            <body name="roller_rear_right_11" pos="-0.03091 -0.0175 0.0082822">
+            <body name="roller_rear_right_11" pos="-0.03091 0 0.0082822">
               <joint class="roller" axis="-0.25882 0 -0.96593"/>
               <geom name="roller_rear_right_11" class="roller" fromto="0.0012941 0 0.0048296 -0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_12" pos="-0.032 -0.0175 0">
+            <body name="roller_rear_right_12" pos="-0.032 0 0">
               <joint class="roller" axis="0 0 -1"/>
               <geom name="roller_rear_right_12" class="roller" fromto="0 0 0.005 0 0 -0.005"/>
             </body>
-            <body name="roller_rear_right_13" pos="-0.03091 -0.0175 -0.0082822">
+            <body name="roller_rear_right_13" pos="-0.03091 0 -0.0082822">
               <joint class="roller" axis="0.25882 0 -0.96593"/>
               <geom name="roller_rear_right_13" class="roller" fromto="-0.0012941 0 0.0048296 0.0012941 0 -0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_14" pos="-0.027713 -0.0175 -0.016">
+            <body name="roller_rear_right_14" pos="-0.027713 0 -0.016">
               <joint class="roller" axis="0.5 0 -0.86603"/>
               <geom name="roller_rear_right_14" class="roller" fromto="-0.0025 0 0.0043301 0.0025 0 -0.0043301"/>
             </body>
-            <body name="roller_rear_right_15" pos="-0.022627 -0.0175 -0.022627">
+            <body name="roller_rear_right_15" pos="-0.022627 0 -0.022627">
               <joint class="roller" axis="0.70711 0 -0.70711"/>
               <geom name="roller_rear_right_15" class="roller" fromto="-0.0035355 0 0.0035355 0.0035355 0 -0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_16" pos="-0.016 -0.0175 -0.027713">
+            <body name="roller_rear_right_16" pos="-0.016 0 -0.027713">
               <joint class="roller" axis="0.86603 0 -0.5"/>
               <geom name="roller_rear_right_16" class="roller" fromto="-0.0043301 0 0.0025 0.0043301 0 -0.0025"/>
             </body>
-            <body name="roller_rear_right_17" pos="-0.0082822 -0.0175 -0.03091">
+            <body name="roller_rear_right_17" pos="-0.0082822 0 -0.03091">
               <joint class="roller" axis="0.96593 0 -0.25882"/>
               <geom name="roller_rear_right_17" class="roller" fromto="-0.0048296 0 0.0012941 0.0048296 0 -0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_18" pos="0 -0.0175 -0.032">
+            <body name="roller_rear_right_18" pos="0 0 -0.032">
               <joint class="roller" axis="1 0 0"/>
               <geom name="roller_rear_right_18" class="roller" fromto="-0.005 0 0 0.005 0 0"/>
             </body>
-            <body name="roller_rear_right_19" pos="0.0082822 -0.0175 -0.03091">
+            <body name="roller_rear_right_19" pos="0.0082822 0 -0.03091">
               <joint class="roller" axis="0.96593 0 0.25882"/>
               <geom name="roller_rear_right_19" class="roller" fromto="-0.0048296 0 -0.0012941 0.0048296 0 0.0012941" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_20" pos="0.016 -0.0175 -0.027713">
+            <body name="roller_rear_right_20" pos="0.016 0 -0.027713">
               <joint class="roller" axis="0.86603 0 0.5"/>
               <geom name="roller_rear_right_20" class="roller" fromto="-0.0043301 0 -0.0025 0.0043301 0 0.0025"/>
             </body>
-            <body name="roller_rear_right_21" pos="0.022627 -0.0175 -0.022627">
+            <body name="roller_rear_right_21" pos="0.022627 0 -0.022627">
               <joint class="roller" axis="0.70711 0 0.70711"/>
               <geom name="roller_rear_right_21" class="roller" fromto="-0.0035355 0 -0.0035355 0.0035355 0 0.0035355" rgba="0.45 0.45 0.5 1"/>
             </body>
-            <body name="roller_rear_right_22" pos="0.027713 -0.0175 -0.016">
+            <body name="roller_rear_right_22" pos="0.027713 0 -0.016">
               <joint class="roller" axis="0.5 0 0.86603"/>
               <geom name="roller_rear_right_22" class="roller" fromto="-0.0025 0 -0.0043301 0.0025 0 0.0043301"/>
             </body>
-            <body name="roller_rear_right_23" pos="0.03091 -0.0175 -0.0082822">
+            <body name="roller_rear_right_23" pos="0.03091 0 -0.0082822">
               <joint class="roller" axis="0.25882 0 0.96593"/>
               <geom name="roller_rear_right_23" class="roller" fromto="-0.0012941 0 -0.0048296 0.0012941 0 0.0048296" rgba="0.45 0.45 0.5 1"/>
             </body>
@@ -417,7 +440,7 @@
   <tendon>
     <!-- Tension springs: pull only once stretched past the first springlength value's band
          (force = 150 N/m * (length - 0.14 m) when longer, nothing when shorter).
-         Tuned so the servos hold about 0.2 Nm standing instead of 0.5 Nm. -->
+         Assumed: the new CAD has no spring; hooks and stiffness as in the first model. -->
     <spatial name="spring_front_left" stiffness="600" springlength="0 0.02" width="0.003" rgba="0.85 0.75 0.3 1">
       <site site="spring_link_front_left"/><site site="spring_leg_front_left"/>
     </spatial>
