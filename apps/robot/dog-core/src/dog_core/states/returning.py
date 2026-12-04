@@ -17,9 +17,9 @@ PROGRESS_TIMEOUT = 8.0  # seconds without approaching home
 MAX_SPEED = DRIVE_SPEED
 MIN_SPEED = 0.075
 CONTROL_INTERVAL = 0.10
-# Snout to rear of the CAD assembly (Roboterhund-BG-01, in apps/sim-host dog.xml).
-ROBOT_LENGTH = 0.42  # metres
-BACKUP_DISTANCE = ROBOT_LENGTH + 0.05
+# Reverse this far from the bone before turning home. In the simulator the turn cleared a
+# bone pushed by the search after 0.27 m in every orientation; 0.30 m leaves some margin.
+BACKUP_DISTANCE = 0.30  # metres
 
 
 def enter(machine: PrenMachine) -> None:
