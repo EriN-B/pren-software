@@ -31,7 +31,7 @@ def dog(world):
 
 def test_stands_level(robot):
     world, _ = robot
-    assert dog(world)[2] == pytest.approx(0.28, abs=0.01)  # 80 mm wheels
+    assert dog(world)[2] == pytest.approx(0.16, abs=0.01)  # CAD legs, 80 mm wheels
     assert abs((world.heading_cw() + 180) % 360 - 180) < 0.5
 
 
@@ -115,7 +115,7 @@ def test_stands_back_up_level(robot, posture):
     world.advance(2.5, pico.control)
     pico.handle({"command": "auf"})
     world.advance(3.0, pico.control)
-    assert dog(world)[2] == pytest.approx(0.28, abs=0.01)  # 80 mm wheels
+    assert dog(world)[2] == pytest.approx(0.16, abs=0.01)  # CAD legs, 80 mm wheels
     assert abs(pitch_up(world)) < 0.05
 
 
@@ -123,7 +123,7 @@ def test_platz_lowers_the_body_on_closed_leg_linkages(robot):
     world, pico = robot
     pico.handle({"command": "platz"})
     world.advance(2.5, pico.control)
-    assert dog(world)[2] < 0.22  # standing 0.28 with 80 mm wheels
+    assert dog(world)[2] < 0.13  # standing 0.16 (CAD legs, 80 mm wheels)
     for leg in ("front_left", "front_right", "rear_left", "rear_right"):
         # The four-bar stays closed: drive strut end and leg joint coincide.
         gap = (
@@ -181,7 +181,9 @@ def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
     world.advance(1.0, pico.control)
     # Positive degrees pitch the head down, so the head's forward axis points lower.
     assert head_pitch_z() < neutral_z - 0.35
-    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(35.0, abs=0.5)
+    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(
+        35.0, abs=0.5
+    )
 
     pico.handle({"command": "head_tilt", "deg": 120})  # clamped to model ctrlrange
     world.advance(1.0, pico.control)

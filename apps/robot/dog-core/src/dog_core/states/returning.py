@@ -12,7 +12,8 @@ HEADING_TOLERANCE = 5.0  # degrees
 TURN_THRESHOLD = 30.0  # turn in place above this heading error
 TURN_TIMEOUT = 5.0  # seconds
 PROGRESS_TIMEOUT = 8.0  # seconds without approaching the current waypoint
-MAX_SPEED = 0.10  # metres per second
+# TODO: testing value 0.5 m/s (was 0.10); set back once the test drives are done.
+MAX_SPEED = 0.5  # metres per second
 MIN_SPEED = 0.03
 CONTROL_INTERVAL = 0.10
 
