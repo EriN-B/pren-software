@@ -290,3 +290,69 @@ def test_exit_stops_motors(monkeypatch):
     robot = Robot(monkeypatch)
     returning.exit(robot.machine)
     assert robot.commands == [("stop",)]
+
+
+INNER_CONES = [
+    (-1.5 * math.cos(math.radians(15)), side * 1.5 * math.sin(math.radians(15)))
+    for side in (-1, 1)
+]
+
+
+def assert_clear_of_cones(positions, clearance=0.25):
+    for p in positions:
+        for cone in INNER_CONES:
+            assert math.hypot(p.x - cone[0], p.y - cone[1]) > clearance, p
+
+
+@pytest.mark.parametrize("lateral", [-0.7, 0.0, 0.7])
+@pytest.mark.parametrize("behind", [2.5, 3.5])
+def test_returns_from_the_sector_straight_through_the_cone_gap(
+    monkeypatch, behind, lateral
+):
+    robot = Robot(monkeypatch)
+    robot.outbound(turn=180)
+    robot.outbound(1.5)
+    turn = math.degrees(math.atan2(lateral, behind - 1.5))
+    robot.outbound(turn=-turn)
+    robot.outbound(math.hypot(lateral, behind - 1.5))
+    robot.positions.clear()
+
+    returning.enter(robot.machine)
+
+    robot.assert_home()
+    assert_clear_of_cones(robot.positions)
+    # Inside the circle the dog stays on the centre line.
+    assert all(abs(p.y) < 0.1 for p in robot.positions if -1.6 < p.x < -0.2)
+
+
+def test_bone_next_to_the_gap_drives_straight_home(monkeypatch):
+    robot = Robot(monkeypatch)
+    robot.outbound(turn=180)
+    robot.outbound(1.9)
+
+    returning.enter(robot.machine)
+
+    robot.assert_home()
+    # The back-up ends inside the gap: one turn, then straight home already facing it.
+    robot.uart.rotate.assert_called_once()
+
+
+def test_search_turns_and_drives_to_the_cone_gap_first(monkeypatch):
+    from dog_core.states import searching
+
+    robot = Robot(monkeypatch)
+    monkeypatch.setattr(searching, "time", returning.time)
+    robot.machine.shared.camera = Mock(read=Mock(return_value=(False, None)))
+    robot.machine.shared.object_model = Mock()
+    robot.machine.signal = Mock()
+
+    searching.enter(robot.machine)
+
+    pose = robot.path.pose
+    assert math.hypot(pose.x + returning.GAP_DISTANCE, pose.y) <= (
+        returning.WAYPOINT_TOLERANCE + 0.02
+    )
+    assert abs((pose.heading + 360) % 360 - 180) <= returning.HEADING_TOLERANCE
+    assert abs(robot.uart.rotate.call_args_list[0].args[0]) == pytest.approx(180)
+    assert_clear_of_cones(robot.positions)
+    robot.machine.shared.logger.exception.assert_not_called()

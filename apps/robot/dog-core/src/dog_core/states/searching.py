@@ -4,6 +4,7 @@ import time
 from queue import Empty, Queue
 from typing import TYPE_CHECKING
 
+from dog_core.states import returning
 from dog_core.uart import DRIVE_SPEED
 
 if TYPE_CHECKING:
@@ -147,9 +148,28 @@ def enter(machine: PrenMachine) -> None:
 
     try:
         machine.shared.uart.head_tilt(0.0)
-        machine.shared.logger.info("Turning 180 degrees before searching")
-        machine.shared.uart.rotate(180)
-        time.sleep(TURN_WAIT_SECONDS)
+        path = getattr(machine.shared, "odometry", None)
+        if path is not None and path.initialized:
+            # Turn 180 degrees and drive between the two inner cones before searching,
+            # so the dog never drives over them.
+            home = path.home
+            gap = returning.gap_point(home, returning.GAP_DISTANCE)
+            machine.shared.logger.info(
+                "Turning 180 degrees and driving to the cone gap at x=%.2f, y=%.2f", *gap
+            )
+            returning.drive_to(
+                machine,
+                path,
+                gap,
+                heading=(home.heading + 360) % 360 - 180,
+                tolerance=returning.WAYPOINT_TOLERANCE,
+            )
+        else:
+            machine.shared.logger.warning(
+                "No odometry; turning 180 degrees and searching from the start"
+            )
+            machine.shared.uart.rotate(180)
+            time.sleep(TURN_WAIT_SECONDS)
         machine.shared.uart.stop()
 
         while True:

@@ -22,6 +22,17 @@ CONTROL_INTERVAL = 0.10
 BACKUP_DISTANCE = 0.30  # metres
 
 
+# The search starts and the return passes between the two inner cones, which stand on
+# the 1.5 m interaction circle behind the start (the search sector lies behind the dog).
+GAP_DISTANCE = 1.5  # metres behind home
+# On return, first reach the centre line this far behind the gap, so the dog drives
+# straight through it instead of passing a cone at an angle.
+GAP_APPROACH_DISTANCE = 2.0  # metres behind home
+# Closer to home than this (behind it), the dog is already in the gap: drive straight home.
+GAP_SKIP_DISTANCE = 1.7  # metres behind home
+WAYPOINT_TOLERANCE = 0.05  # metres
+
+
 def enter(machine: PrenMachine) -> None:
     machine.shared.logger.info("Currently in state: returning")
     reached_home = False
@@ -38,59 +49,15 @@ def enter(machine: PrenMachine) -> None:
         pose = path.pose
         if math.hypot(home.x - pose.x, home.y - pose.y) > POSITION_TOLERANCE:
             back_up(machine, path)
-        best_distance = math.inf
-        last_progress = time.monotonic()
-        turn_target = None
-        turn_started = 0.0
-
+        for waypoint in gap_waypoints(home, path.pose):
+            machine.shared.logger.info(
+                "Driving to x=%.2f, y=%.2f to pass between the cones", *waypoint
+            )
+            drive_to(machine, path, waypoint, tolerance=WAYPOINT_TOLERANCE)
         # Straight line home, then restore the startup heading.
-        while True:
-            machine.shared.uart.require_odometry()
-            pose = path.pose
-            now = time.monotonic()
-            distance = math.hypot(home.x - pose.x, home.y - pose.y)
-            at_home = distance <= POSITION_TOLERANCE
-
-            if at_home:
-                desired_heading = home.heading
-            else:
-                if distance < best_distance - 0.005:
-                    best_distance = distance
-                    last_progress = now
-                if now - last_progress >= PROGRESS_TIMEOUT:
-                    raise TimeoutError("No progress towards home")
-                desired_heading = math.degrees(
-                    math.atan2(home.y - pose.y, home.x - pose.x)
-                )
-            heading_error = (desired_heading - pose.heading + 180) % 360 - 180
-            if at_home and abs(heading_error) <= HEADING_TOLERANCE:
-                reached_home = True
-                break
-
-            if turn_target is not None:
-                remaining = (turn_target - pose.heading + 180) % 360 - 180
-                if abs(remaining) <= HEADING_TOLERANCE:
-                    machine.shared.uart.stop()
-                    turn_target = None
-                    last_progress = now
-                elif now - turn_started >= TURN_TIMEOUT:
-                    raise TimeoutError("Return turn did not reach its target heading")
-                else:
-                    time.sleep(CONTROL_INTERVAL)
-                    continue
-
-            if at_home or abs(heading_error) > TURN_THRESHOLD:
-                machine.shared.logger.info(
-                    "Turning %.1f degrees for return", heading_error
-                )
-                machine.shared.uart.rotate(heading_error)
-                turn_target = desired_heading
-                turn_started = now
-            else:
-                speed = max(MIN_SPEED, min(MAX_SPEED, distance * 2))
-                angle = max(-TURN_THRESHOLD, min(TURN_THRESHOLD, heading_error))
-                machine.shared.uart.drive(speed, angle)
-            time.sleep(CONTROL_INTERVAL)
+        drive_to(machine, path, (home.x, home.y), heading=home.heading)
+        reached_home = True
+        pose = path.pose
     except Exception:
         machine.shared.logger.exception("Return to home failed")
     finally:
@@ -104,6 +71,90 @@ def enter(machine: PrenMachine) -> None:
             pose.heading,
         )
         machine.returned()
+
+
+def gap_point(home, distance: float) -> tuple[float, float]:
+    """The point on the centre line this far behind home."""
+    heading = math.radians(home.heading)
+    return (
+        home.x - distance * math.cos(heading),
+        home.y - distance * math.sin(heading),
+    )
+
+
+def gap_waypoints(home, pose) -> list[tuple[float, float]]:
+    """Waypoints that lead from the search sector straight through the cone gap."""
+    heading = math.radians(home.heading)
+    behind = -((pose.x - home.x) * math.cos(heading) + (pose.y - home.y) * math.sin(heading))
+    if behind <= GAP_SKIP_DISTANCE:
+        return []
+    waypoints = [gap_point(home, GAP_DISTANCE)]
+    if behind > GAP_APPROACH_DISTANCE:
+        waypoints.insert(0, gap_point(home, GAP_APPROACH_DISTANCE))
+    return waypoints
+
+
+def drive_to(
+    machine: PrenMachine,
+    path,
+    target: tuple[float, float],
+    *,
+    heading: float | None = None,
+    tolerance: float = POSITION_TOLERANCE,
+) -> None:
+    """Turn towards target, drive there in a straight line, then turn to heading."""
+    target_x, target_y = target
+    best_distance = math.inf
+    last_progress = time.monotonic()
+    turn_target = None
+    turn_started = 0.0
+
+    while True:
+        machine.shared.uart.require_odometry()
+        pose = path.pose
+        now = time.monotonic()
+        distance = math.hypot(target_x - pose.x, target_y - pose.y)
+        arrived = distance <= tolerance
+
+        if arrived:
+            if heading is None:
+                return
+            desired_heading = heading
+        else:
+            if distance < best_distance - 0.005:
+                best_distance = distance
+                last_progress = now
+            if now - last_progress >= PROGRESS_TIMEOUT:
+                raise TimeoutError("No progress towards the target")
+            desired_heading = math.degrees(
+                math.atan2(target_y - pose.y, target_x - pose.x)
+            )
+        heading_error = (desired_heading - pose.heading + 180) % 360 - 180
+        if arrived and abs(heading_error) <= HEADING_TOLERANCE:
+            return
+
+        if turn_target is not None:
+            remaining = (turn_target - pose.heading + 180) % 360 - 180
+            if abs(remaining) <= HEADING_TOLERANCE:
+                machine.shared.uart.stop()
+                turn_target = None
+                last_progress = now
+            elif now - turn_started >= TURN_TIMEOUT:
+                raise TimeoutError("Turn did not reach its target heading")
+            else:
+                time.sleep(CONTROL_INTERVAL)
+                continue
+
+        if arrived or abs(heading_error) > TURN_THRESHOLD:
+            machine.shared.logger.info("Turning %.1f degrees", heading_error)
+            machine.shared.uart.rotate(heading_error)
+            turn_target = desired_heading
+            turn_started = now
+        else:
+            speed = max(MIN_SPEED, min(MAX_SPEED, distance * 2))
+            angle = max(-TURN_THRESHOLD, min(TURN_THRESHOLD, heading_error))
+            machine.shared.uart.drive(speed, angle)
+        time.sleep(CONTROL_INTERVAL)
 
 
 def back_up(machine: PrenMachine, path) -> None:
