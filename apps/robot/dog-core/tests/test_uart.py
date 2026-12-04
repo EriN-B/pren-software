@@ -372,12 +372,13 @@ def test_protocol_can_be_replaced_with_binary_without_changing_movement_calls(
         (auf_before_such, ["auf"], "searching"),
         (auf_before_hier, ["auf"], "hier"),
         (auf_before_brav, ["auf", "brav"], "idle"),
-        (found, ["signal_found"], "return"),
+        (found, ["sitz", "brav", "auf"], "return"),
     ],
 )
 def test_states_send_commands_before_continuing(
-    serial_pair, state, expected, continuation
+    serial_pair, monkeypatch, state, expected, continuation
 ):
+    monkeypatch.setattr(found, "SIGNAL_SECONDS", 0.0)
     master, _, uart = serial_pair
     machine = SimpleNamespace(
         shared=SimpleNamespace(uart=uart, logger=Mock()),
@@ -390,8 +391,11 @@ def test_states_send_commands_before_continuing(
     machine.go_to_perform_hier = Mock()
 
     def commands_received(*args):
-        assert select.select([master], [], [], 1)[0]
-        messages = os.read(master, 4096).splitlines()
+        data = b""
+        while data.count(b"\n") < len(expected):
+            assert select.select([master], [], [], 1)[0]
+            data += os.read(master, 4096)
+        messages = data.splitlines()
         assert [json.loads(message) for message in messages] == [
             {"command": command} for command in expected
         ]
