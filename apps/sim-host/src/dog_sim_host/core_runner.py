@@ -5,9 +5,9 @@ unchanged. The simulator hands it a camera (`SimCamera`) and the virtual serial 
 the microphone is the laptop's. Needs the core installed, see ``scripts/core-env.sh``.
 """
 
+import functools
 import importlib
 import logging
-import functools
 import re
 import threading
 import time
