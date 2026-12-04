@@ -19,6 +19,10 @@ from dog_sim_host.core_adapters import SimCamera, Webcam
 
 log = logging.getLogger(__name__)
 
+#: The bone, person and shoe detector trained on real photos and renders of our field
+#: (see docs/simulator/training-data.md); it replaces the core's own detector.
+DETECTOR = Path(__file__).parent / "assets" / "bone-detector.pt"
+
 #: What the core's states log for every box their detector finds (searching, perform_hier).
 DETECTION_LINE = re.compile(
     r"(Bone|Person|Shoe) bounding box: x1=([-\d.]+), y1=([-\d.]+), "
@@ -35,11 +39,11 @@ class CoreRunner:
     Args:
         port: Path of the virtual serial port the core's ``Uart`` opens.
         webcam: OpenCV index of the laptop camera for gestures, or None for none.
-        detector: YOLO weights to use instead of the core's detector, or None.
+        detector: YOLO weights for the core's detector; None keeps the core's own.
     """
 
     def __init__(
-        self, port: Path, webcam: int | None, detector: Path | None = None
+        self, port: Path, webcam: int | None, detector: Path | None = DETECTOR
     ) -> None:
         self._port = port
         self._detector = detector

@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -295,9 +294,12 @@ def test_core_detections_are_read_from_the_cores_log(tmp_path):
     ]
 
 
-def test_detector_option_is_kept_for_the_core(tmp_path):
-    runner = CoreRunner(tmp_path / "uart", webcam=None, detector=Path("best.pt"))
-    assert runner._detector == Path("best.pt")
+def test_core_gets_the_bundled_detector_by_default(tmp_path):
+    from dog_sim_host.core_runner import DETECTOR
+
+    assert DETECTOR.is_file()
+    assert CoreRunner(tmp_path / "uart", webcam=None)._detector == DETECTOR
+    assert CoreRunner(tmp_path / "uart", webcam=None, detector=None)._detector is None
 
 
 def test_bone_can_be_placed_sideways():

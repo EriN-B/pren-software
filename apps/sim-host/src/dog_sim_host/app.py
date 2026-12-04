@@ -27,7 +27,7 @@ from websockets.asyncio.server import ServerConnection, broadcast, serve
 from websockets.exceptions import ConnectionClosed
 
 from dog_sim_host.core_adapters import FRAME_RATE, HEIGHT, WIDTH, project
-from dog_sim_host.core_runner import CoreRunner
+from dog_sim_host.core_runner import DETECTOR, CoreRunner
 from dog_sim_host.log_buffer import LogBuffer
 from dog_sim_host.pico import PicoFirmware
 from dog_sim_host.uart_link import DEFAULT_LINK, PtyLink
@@ -63,7 +63,7 @@ class Simulator:
         link: Where to put the symlink to the virtual serial port.
         with_core: Also run the dog core (needs ``scripts/core-env.sh``).
         webcam: Laptop camera index for the core's gestures, or None.
-        detector: YOLO weights for the core's detector, or None for the core's own.
+        detector: YOLO weights for the core's detector; None keeps the core's own.
     """
 
     def __init__(
@@ -71,7 +71,7 @@ class Simulator:
         link: Path,
         with_core: bool,
         webcam: int | None = 0,
-        detector: Path | None = None,
+        detector: Path | None = DETECTOR,
     ) -> None:
         self.world = World()
         self.pico = PicoFirmware(self.world)
@@ -390,7 +390,13 @@ def main() -> None:
     parser.add_argument(
         "--detector",
         type=Path,
-        help="YOLO weights (e.g. datasets/runs/sim-real/weights/best.pt) for the core's detector",
+        default=DETECTOR,
+        help="YOLO weights for the core's detector (default: the bundled bone-detector.pt)",
+    )
+    parser.add_argument(
+        "--core-detector",
+        action="store_true",
+        help="use the core's own detector instead of the bundled one",
     )
     args = parser.parse_args()
     if args.detector and not args.detector.exists():
@@ -398,7 +404,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)  # one line per connection
     simulator = Simulator(
-        args.link, args.core, None if args.webcam < 0 else args.webcam, args.detector
+        args.link,
+        args.core,
+        None if args.webcam < 0 else args.webcam,
+        None if args.core_detector else args.detector,
     )
     try:
         asyncio.run(simulator.run(args.port))
