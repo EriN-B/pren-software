@@ -85,6 +85,8 @@ class Simulator:
         # Sites and group-4 geoms are markers for the viewer, not part of the real world.
         self._render_options.sitegroup[:] = 0
         self._render_options.geomgroup[4] = 0
+        # MuJoCo draws the sonar's ray in yellow; the real camera does not see it.
+        self._render_options.flags[mujoco.mjtVisFlag.mjVIS_RANGEFINDER] = False
         self.clients: set[ServerConnection] = set()
         #: Every log line for the viewers' log dock.
         self.logs = LogBuffer()

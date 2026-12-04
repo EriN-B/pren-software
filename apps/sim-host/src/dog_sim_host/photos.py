@@ -76,6 +76,8 @@ class Scene:
         self.renderer = mujoco.Renderer(self.model, HEIGHT, WIDTH)
         self.options = mujoco.MjvOption()
         self.options.geomgroup[4] = 0  # the home marker is not on the real floor
+        # MuJoCo draws the sonar's ray in yellow; a real camera does not see it.
+        self.options.flags[mujoco.mjtVisFlag.mjVIS_RANGEFINDER] = False
         self.place_person(*FAR_AWAY)
 
     def place(self, bone_xy, bone_yaw, camera_xyz, yaw, pitch, roll=0.0) -> None:
