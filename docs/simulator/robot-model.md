@@ -29,7 +29,7 @@ Dog parts never collide with each other.
 | --- | --- | --- |
 | Body, Raspberry Pi, mounting plates, leg servos, lower neck bracket | `torso` mesh, 350 × 100 × 95 mm, **2.0 kg (assumed)** | CAD |
 | Head with ears, eyes, upper neck bracket | `head` body on the neck bracket's axle: `neck` hinge (z axis, 0.4 Nm) and `neck_tilt` hinge (y axis, pitch, 1.0 Nm, −0.62 to 0.85 rad), **0.25 kg (assumed)** | CAD; pan servo not in the CAD, same axle assumed |
-| Kamera-Modul | `eye` camera in the middle of the snout's front face, 0.26 m above the floor, 48.8° vertical field of view, tilted 20° down | CAD position; Pi camera v2 |
+| Kamera-Modul | `eye` camera in the middle of the snout's front face, 0.26 m above the floor, 41° vertical field of view (640 × 480 is a 4:3 crop, about 53° horizontal), tilted 20° down | CAD position; Raspberry Pi Camera Module 3 (IMX708, f 4.74 mm, 66° × 41° at 16:9) |
 | Servo-Schwanz | `tail` hinge, position servo 0.2 Nm, capsule | **PLACEHOLDER**, not in the CAD yet |
 | MG946R | `servo_*` hinge + position actuator `hip_*`, 1.3 Nm, kp 25 | datasheet |
 | Drive strut | `crank_*`, turned by the servo, 77.4 mm between holes | CAD |

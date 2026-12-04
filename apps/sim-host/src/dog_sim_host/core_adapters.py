@@ -118,7 +118,7 @@ def project(
         geom_names: Geoms that together form one object.
     """
     # shortcut: no occlusion; fine for an overlay, not for judging what is visible
-    focal = (HEIGHT / 2) / np.tan(np.radians(48.8) / 2)
+    focal = (HEIGHT / 2) / np.tan(np.radians(41.0) / 2)
     corners = []
     for name in geom_names:
         geom = snapshot.geoms[name]

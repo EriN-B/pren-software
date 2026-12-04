@@ -16,7 +16,7 @@ import numpy as np
 from dog_sim_host.core_adapters import HEIGHT, WIDTH
 from dog_sim_host.world import SCENE_PATH, turn_person_to
 
-FOVY = 48.8  # degrees, the dog's camera in dog.xml
+FOVY = 41.0  # degrees, vertical; Pi Camera Module 3 (IMX708, f 4.74 mm), as the eye camera in dog.xml
 FLOOR_HALF = 6.0  # m, the floor plane's half size in scene.xml
 GENERATED_FLOORS = 16
 FAR_AWAY = (60.0, 0.0)  # where the person stands when it is not in the picture

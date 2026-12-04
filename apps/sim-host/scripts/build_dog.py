@@ -182,7 +182,7 @@ def build() -> tuple[str, list[str], float]:
         "        <!-- Raspberry Pi camera v2 in the snout: 62 x 49 degree field of view, tilted",
         "             20 degrees down so the floor close to the dog is in view. A MuJoCo camera",
         "             looks along -z; xyaxes gives image right and image up. -->",
-        f'        <camera name="eye" pos="{fmt(camera)}" xyaxes="0 -1 0 0.342 0 0.94" fovy="48.8"/>',
+        f'        <camera name="eye" pos="{fmt(camera)}" xyaxes="0 -1 0 0.342 0 0.94" fovy="41"/>',
         "      </body>",
         "",
         "      <!-- Tail: PLACEHOLDER, not in the CAD assembly yet. -->",

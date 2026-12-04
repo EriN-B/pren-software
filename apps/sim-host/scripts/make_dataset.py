@@ -1,6 +1,6 @@
 """Render a YOLO training set of the bone from the simulator, labelled automatically.
 
-Each image is the scene from a camera at the dog's eye height (Pi camera v2 field of view,
+Each image is the scene from a camera at the dog's eye height (Pi Camera Module 3 field of view,
 640 x 480) with the bone, floor, light and camera pose drawn at random. Labels come from
 MuJoCo's segmentation render: the exact pixels of the bone, so boxes are tight and a bone
 hidden behind a pylon is not labelled. About 15 % of images show no bone (negatives).
