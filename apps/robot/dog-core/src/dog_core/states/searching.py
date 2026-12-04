@@ -30,6 +30,9 @@ RECOVERY_TURN_WAIT_FRAMES = 8
 RECOVERY_CREEP_FRAMES = 15
 RECOVERY_REVERSE_SPEED = -0.03
 RECOVERY_CREEP_SPEED = 0.03
+# Top speed while approaching a seen bone, slowed as the bone fills the frame.
+# TODO: testing value 0.5 m/s (was 0.1); set back once the test drives are done.
+SEARCH_MAX_SPEED = 0.5  # metres per second
 
 
 def _update_head_tilt(current_deg: float, center_y: float) -> float | None:
@@ -60,7 +63,9 @@ def _build_recovery_plan(
         plan.append(("backup", RECOVERY_REVERSE_SPEED, RECOVERY_BACKUP_FRAMES))
     # First turn toward the side where the bone was last seen, then sweep the opposite side.
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
-    plan.append(("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
+    plan.append(
+        ("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES)
+    )
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
     plan.append(("creep", RECOVERY_CREEP_SPEED, RECOVERY_CREEP_FRAMES))
     return plan
@@ -258,7 +263,7 @@ def enter(machine: PrenMachine) -> None:
             previous_center_y = center_y
 
             angle = 0.0 if abs(error) <= 0.08 else max(-25.0, min(25.0, error * 22.0))
-            speed = max(0.03, 0.1 * (1 - (x2 - x1) / width))
+            speed = max(0.03, SEARCH_MAX_SPEED * (1 - (x2 - x1) / width))
             machine.shared.uart.drive(speed, angle)
             time.sleep(0.1)
     except Exception:
