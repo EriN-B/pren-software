@@ -63,7 +63,9 @@ def _build_recovery_plan(
         plan.append(("backup", RECOVERY_REVERSE_SPEED, RECOVERY_BACKUP_FRAMES))
     # First turn toward the side where the bone was last seen, then sweep the opposite side.
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
-    plan.append(("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
+    plan.append(
+        ("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES)
+    )
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
     plan.append(("creep", RECOVERY_CREEP_SPEED, RECOVERY_CREEP_FRAMES))
     return plan

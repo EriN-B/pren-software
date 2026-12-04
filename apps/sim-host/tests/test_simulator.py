@@ -181,7 +181,9 @@ def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
     world.advance(1.0, pico.control)
     # Positive degrees pitch the head down, so the head's forward axis points lower.
     assert head_pitch_z() < neutral_z - 0.35
-    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(35.0, abs=0.5)
+    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(
+        35.0, abs=0.5
+    )
 
     pico.handle({"command": "head_tilt", "deg": 120})  # clamped to model ctrlrange
     world.advance(1.0, pico.control)
