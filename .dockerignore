@@ -1,11 +1,11 @@
-# Only what bench.Dockerfile copies is needed; keep the build context small.
+# Keep the Docker build context small (bench.Dockerfile and sim.Dockerfile).
 .git
 **/.venv*
 .core
 **/node_modules
 **/__pycache__
+apps/dog-simulator/dist
+data
 datasets
 site
-apps/robot
-apps/dog-simulator
 docs

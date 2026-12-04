@@ -29,3 +29,4 @@ build-backend = "uv_build"
 
 [project.scripts]
 dog-sim = "dog_sim_host.app:main"
+dog-sim-gateway = "dog_sim_host.gateway:main"

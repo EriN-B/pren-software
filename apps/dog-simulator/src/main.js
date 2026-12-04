@@ -23,7 +23,11 @@ const IMAGE_TIMEOUT_MS = 1000; // no image for this long: fall back to the empty
  */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
-const url = new URLSearchParams(location.search).get("ws") ?? "ws://localhost:8780";
+const defaultWs =
+  location.hostname === "localhost" && location.port === "5173"
+    ? "ws://localhost:8780"
+    : `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`;
+const url = new URLSearchParams(location.search).get("ws") ?? defaultWs;
 const eyeCanvas = /** @type {HTMLCanvasElement} */ (byId("eye"));
 const overlay = /** @type {HTMLCanvasElement} */ (byId("eye-overlay"));
 const scene = new SimScene(/** @type {HTMLCanvasElement} */ (byId("view")), eyeCanvas);

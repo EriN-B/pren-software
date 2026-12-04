@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import random
+import signal
 import sys
 import time
 from pathlib import Path
@@ -72,11 +73,12 @@ class Simulator:
         with_core: bool,
         webcam: int | None = 0,
         detector: Path | None = DETECTOR,
+        mic: bool = True,
     ) -> None:
         self.world = World()
         self.pico = PicoFirmware(self.world)
         self.uart = PtyLink(link)
-        self.core = CoreRunner(link, webcam, detector) if with_core else None
+        self.core = CoreRunner(link, webcam, detector, mic=mic) if with_core else None
         self._rng = random.Random()
         # The core's camera image: the dog's view, rendered like the viewer's inset.
         self._renderer = (
@@ -91,12 +93,12 @@ class Simulator:
         self.logs = LogBuffer()
         self.logs.attach()
 
-    async def run(self, port: int) -> None:
-        """Serve browsers on `port` and simulate until cancelled."""
+    async def run(self, port: int, host: str = "localhost") -> None:
+        """Serve browsers on `host:port` and simulate until cancelled."""
         if self.core:
             self.core.start()
-        async with serve(self._serve_browser, "localhost", port):
-            log.info("Viewer server on ws://localhost:%d", port)
+        async with serve(self._serve_browser, host, port):
+            log.info("Viewer server on ws://%s:%d", host, port)
             log.info("Core serial port: %s -> %s", self.uart.link, self.uart.port)
             await self._simulate()
 
@@ -375,6 +377,7 @@ def _colour(model: mujoco.MjModel, geom: int) -> np.ndarray:
 def main() -> None:
     """Parse the command line and run the simulator until Ctrl+C."""
     parser = argparse.ArgumentParser(description="Dog robot simulator (MuJoCo)")
+    parser.add_argument("--host", default="localhost", help="WebSocket bind address")
     parser.add_argument("--port", type=int, default=PORT, help="WebSocket port")
     parser.add_argument(
         "--link", type=Path, default=DEFAULT_LINK, help="symlink to the serial port"
@@ -386,6 +389,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--webcam", type=int, default=0, help="laptop camera for gestures, -1 for none"
+    )
+    parser.add_argument(
+        "--no-mic",
+        action="store_true",
+        help="disable microphone and Vosk (for headless servers; use viewer buttons)",
     )
     parser.add_argument(
         "--detector",
@@ -408,10 +416,16 @@ def main() -> None:
         args.core,
         None if args.webcam < 0 else args.webcam,
         None if args.core_detector else args.detector,
+        mic=not args.no_mic,
     )
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
-        asyncio.run(simulator.run(args.port))
+        asyncio.run(simulator.run(args.port, host=args.host))
     except KeyboardInterrupt:
         pass
     finally:
         simulator.uart.close()
+
+
+if __name__ == "__main__":
+    main()

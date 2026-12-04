@@ -103,6 +103,53 @@ class SimCamera:
         pass
 
 
+class SilentMicrophone:
+    """Drop-in ``sd.RawInputStream`` for headless runs without an audio device."""
+
+    def __init__(
+        self,
+        samplerate: int = 16000,
+        blocksize: int = 4000,
+        dtype: str = "int16",
+        channels: int = 1,
+    ) -> None:
+        self.samplerate = samplerate
+        self.blocksize = blocksize
+        self.dtype = dtype
+        self.channels = channels
+        self.active = False
+        self._stopped = threading.Event()
+
+    def start(self) -> None:
+        self.active = True
+        self._stopped.clear()
+
+    def stop(self) -> None:
+        self.active = False
+        self._stopped.set()
+
+    def read(self, frames: int) -> tuple[bytes, bool]:
+        self._stopped.wait(frames / self.samplerate)
+        return bytes(frames * self.channels * 2), False
+
+
+class SilentAudioModel:
+    """No-op ``AudioModel`` when ``--no-mic`` is set; skips loading Vosk."""
+
+    def get_transcription_stream(
+        self,
+        microphone: SilentMicrophone,
+        logger: logging.Logger,
+        stop_event: threading.Event | None = None,
+    ):
+        if stop_event is not None:
+            stop_event.wait()
+        return iter(())
+
+    def stop_transcription_stream(self) -> None:
+        pass
+
+
 def project(
     snapshot: Snapshot, geom_names: tuple[str, ...]
 ) -> tuple[float, float, float, float] | None:

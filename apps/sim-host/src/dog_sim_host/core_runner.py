@@ -15,7 +15,12 @@ from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
 
-from dog_sim_host.core_adapters import SimCamera, Webcam
+from dog_sim_host.core_adapters import (
+    SilentAudioModel,
+    SilentMicrophone,
+    SimCamera,
+    Webcam,
+)
 
 log = logging.getLogger(__name__)
 
@@ -43,10 +48,15 @@ class CoreRunner:
     """
 
     def __init__(
-        self, port: Path, webcam: int | None, detector: Path | None = DETECTOR
+        self,
+        port: Path,
+        webcam: int | None,
+        detector: Path | None = DETECTOR,
+        mic: bool = True,
     ) -> None:
         self._port = port
         self._detector = detector
+        self._mic = mic
         self._machine = None
         self.error: str | None = None
         self._detections: deque[tuple[float, dict]] = deque(maxlen=50)
@@ -115,6 +125,12 @@ class CoreRunner:
             # devices in; replace once the core accepts its devices from outside.
             startup.cv2 = SimpleNamespace(VideoCapture=lambda index: self.camera)
             startup.Uart = lambda logger: uart.Uart(port=str(self._port), logger=logger)
+            if not self._mic:
+                startup.sd = SimpleNamespace(
+                    RawInputStream=lambda **kwargs: SilentMicrophone(**kwargs)
+                )
+                startup.AudioModel = SilentAudioModel
+                log.info("Microphone disabled: use the viewer voice buttons")
             if self._detector:
                 object_model = importlib.import_module("dog_perception.object_model")
                 startup.ObjectModel = functools.partial(

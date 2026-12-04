@@ -34,6 +34,7 @@ nav:
       - Browser viewer: simulator/viewer.md
       - Training data: simulator/training-data.md
       - Detector bench: simulator/bench.md
+      - Homelab deployment: simulator/homelab.md
       - Dev log: simulator/devlog.md
   - Reference:
       - sim-host (Python): reference/sim-host.md
