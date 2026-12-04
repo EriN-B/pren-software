@@ -45,7 +45,9 @@ WHEEL_RADIUS = 40.0  # Rad
 # Ring radius + roller radius = WHEEL_RADIUS; keep the roller size in step with dog.xml.
 ROLLERS = 24
 ROLLER_RING = 0.032  # m, axle to roller axis
-ROLLER_HALF = 0.005  # m, half length of the roller's straight part; more rollers, less bump
+ROLLER_HALF = (
+    0.005  # m, half length of the roller's straight part; more rollers, less bump
+)
 
 # Servo angle 0 (auf): the crank points this far below horizontal, so the legs are nearly
 # stretched and the servos can lower the body by about 45 degrees (sitz, platz).
