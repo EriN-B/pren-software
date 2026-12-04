@@ -38,7 +38,9 @@ LEG_UPPER = np.array([25.0, 7.5])  # Bein: linkage joint
 LEG_LOWER = np.array([69.0, 7.5])  # Bein: drive strut joint
 LEG_WHEEL = np.array([160.0, 7.5])  # Bein: wheel axle (Achse_Rad)
 LEG_HOOK = np.array([0.0, 4.0])  # small hole, taken as the spring hook
-WHEEL_RADIUS = 20.0  # Rad
+# Chosen wheels: 80 mm, driven at the front, omni wheels at the rear (team, 2026-12-04).
+# Keep in step with the wheel/caster sizes and the Rad mesh scale in dog.xml.
+WHEEL_RADIUS = 40.0  # Rad
 
 # Servo angle 0 (auf): the crank points this far below horizontal, so the legs are nearly
 # stretched and the servos can lower the body by about 45 degrees (sitz, platz).
@@ -199,8 +201,8 @@ def build() -> tuple[str, float]:
                 "          </body>",
             ]
         else:
-            # Rear: the wheel is drawn, but touches the floor as a frictionless ball so
-            # the dog can turn on its driven front wheels.
+            # Rear: omni wheels. The wheel is drawn, but touches the floor as a
+            # frictionless ball, so the dog can turn on its driven front wheels.
             lines += [
                 f'          <geom name="caster_{name}" class="caster" pos="{fmt(whl - up + tyre)}"/>',
                 f'          <geom name="rad_{name}" class="part" mesh="wheel" pos="{fmt(whl - up + layer("wheel"))}" quat="{wheel_axes}"/>',

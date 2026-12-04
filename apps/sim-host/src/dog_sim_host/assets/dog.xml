@@ -17,7 +17,7 @@
                  spring (Zugfeder) between linkage and leg. Generated from the CAD hole
                  positions by apps/sim-host/scripts/build_legs.py.
     front wheels driven by DC motors through the H-bridge, with encoders left/right
-    rear wheels  passive, touching the floor as frictionless balls
+    rear wheels  passive omni wheels, touching the floor as frictionless balls
     sensors      IMU in the torso, ultrasonic sensor on the chest
 -->
 <mujoco model="dog">
@@ -52,15 +52,16 @@
       </default>
       <default class="caster">
         <!-- priority makes the frictionless condim win over the floor's. -->
-        <geom type="sphere" size="0.02" condim="1" priority="1" mass="0.005" rgba="0 0 0 0"/>
+        <geom type="sphere" size="0.04" condim="1" priority="1" mass="0.005" rgba="0 0 0 0"/>
       </default>
 
       <default class="wheel">
         <joint type="hinge" axis="0 1 0" damping="0.01"/>
         <!-- DC gear motor: target wheel speed in rad/s, torque limited. -->
         <velocity kv="0.3" forcerange="-0.6 0.6" ctrlrange="-30 30"/>
-        <!-- Contact shape of the Rad (r 20 mm, 5 mm wide); the mesh is drawn on top. -->
-        <geom type="cylinder" size="0.02 0.0025" euler="1.5708 0 0" mass="0.005"
+        <!-- Contact shape of the Rad (r 40 mm, team decision 2026-12-04; 5 mm wide like the
+             test setup's Rad, width not yet known); the mesh is drawn on top. -->
+        <geom type="cylinder" size="0.04 0.0025" euler="1.5708 0 0" mass="0.005"
               friction="1.2 0.01 0.0001" rgba="0.16 0.16 0.18 0"/>
       </default>
     </default>
@@ -72,11 +73,12 @@
     <mesh name="crank" file="meshes/STL/Antriebsstütze.stl" scale="0.001 0.001 0.001" inertia="exact"/>
     <mesh name="linkage" file="meshes/STL/linkage.stl" scale="0.001 0.001 0.001" inertia="exact"/>
     <mesh name="leg" file="meshes/STL/Bein.stl" scale="0.001 0.001 0.001" inertia="exact"/>
-    <mesh name="wheel" file="meshes/STL/Rad.stl" scale="0.001 0.001 0.001" inertia="exact"/>
+    <!-- Rad.stl is the test setup's 40 mm wheel, scaled to the chosen 80 mm (thickness kept). -->
+    <mesh name="wheel" file="meshes/STL/Rad.stl" scale="0.002 0.002 0.001" inertia="exact"/>
   </asset>
 
   <worldbody>
-    <body name="dog" childclass="dog" pos="0 0 0.2611">
+    <body name="dog" childclass="dog" pos="0 0 0.2811">
       <freejoint name="root"/>
       <geom name="torso" type="box" size="0.2 0.09 0.07" mass="2.0"/>
       <site name="imu" pos="0 0 0" size="0.01"/>

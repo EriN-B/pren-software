@@ -2,6 +2,15 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-04 · 80 mm wheels
+
+- The team confirmed the wheels: 80 mm, driven at the front, omni wheels at the rear. The model
+  had the test setup's 40 mm wheel. Wheel and caster radius are now 40 mm, the Rad mesh is
+  scaled to match, and the dog stands 20 mm higher.
+- Same motor speed now means twice the ground speed, and one encoder turn twice the distance.
+- Still assumed: the wheel width (5 mm, as the test setup's Rad); the rear omni wheels stay
+  frictionless balls.
+
 ## 2026-11-28 · Detector bench
 
 - `dog_sim_host.bench` scores the core's bone detector on seeded rendered pictures (distance,
