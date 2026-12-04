@@ -39,6 +39,10 @@ class UartProtocol(Protocol):
         """Encode the stand-up command."""
         ...
 
+    def encode_vorderbeine_runter(self) -> bytes:
+        """Encode the lower-front-legs command."""
+        ...
+
     def encode_brav(self) -> bytes:
         """Encode the praise/reward command."""
         ...
@@ -87,6 +91,9 @@ class JsonUartProtocol:
 
     def encode_auf(self) -> bytes:
         return self._encode("auf")
+
+    def encode_vorderbeine_runter(self) -> bytes:
+        return self._encode("vorderbeine_runter")
 
     def encode_brav(self) -> bytes:
         return self._encode("brav")

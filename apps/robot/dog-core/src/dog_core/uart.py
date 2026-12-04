@@ -316,6 +316,10 @@ class Uart:
         """Queue the stand-up command without waiting for completion."""
         self._write(self._protocol.encode_auf())
 
+    def vorderbeine_runter(self) -> None:
+        """Queue the lower-front-legs command without waiting for completion."""
+        self._write(self._protocol.encode_vorderbeine_runter())
+
     def brav(self) -> None:
         """Queue the brav command without waiting for completion."""
         self._write(self._protocol.encode_brav())

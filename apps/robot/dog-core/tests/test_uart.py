@@ -217,6 +217,7 @@ def test_read_uses_one_deadline_for_all_fragments(serial_pair):
         ("sitz", (), {"command": "sitz"}),
         ("platz", (), {"command": "platz"}),
         ("auf", (), {"command": "auf"}),
+        ("vorderbeine_runter", (), {"command": "vorderbeine_runter"}),
         ("brav", (), {"command": "brav"}),
         ("signal_found", (), {"command": "signal_found"}),
     ],
@@ -288,6 +289,7 @@ def test_multiple_commands_preserve_message_boundaries(serial_pair):
         ("sitz", ()),
         ("platz", ()),
         ("auf", ()),
+        ("vorderbeine_runter", ()),
         ("brav", ()),
         ("signal_found", ()),
     ],
@@ -368,10 +370,14 @@ def test_protocol_can_be_replaced_with_binary_without_changing_movement_calls(
         (sitz, ["sitz"], "recognition"),
         (platz, ["platz"], "recognition"),
         (perform_auf, ["auf"], "idle"),
-        (perform_brav, ["brav"], "idle"),
+        (perform_brav, ["vorderbeine_runter", "brav", "auf"], "idle"),
         (auf_before_such, ["auf"], "searching"),
         (auf_before_hier, ["auf"], "hier"),
-        (auf_before_brav, ["auf", "brav"], "idle"),
+        (
+            auf_before_brav,
+            ["auf", "vorderbeine_runter", "brav", "auf"],
+            "idle",
+        ),
         (found, ["sitz", "brav", "auf"], "return"),
     ],
 )
@@ -379,6 +385,7 @@ def test_states_send_commands_before_continuing(
     serial_pair, monkeypatch, state, expected, continuation
 ):
     monkeypatch.setattr(found, "SIGNAL_SECONDS", 0.0)
+    monkeypatch.setattr(perform_brav, "BRAV_SECONDS", 0.0)
     master, _, uart = serial_pair
     machine = SimpleNamespace(
         shared=SimpleNamespace(uart=uart, logger=Mock()),

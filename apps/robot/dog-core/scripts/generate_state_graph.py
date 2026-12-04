@@ -50,7 +50,7 @@ STATE_DETAILS = {
     ),
     "perform_brav": (
         "«Brav» ausführen",
-        "Brav-Befehl zur Übertragung<BR/>an die Steuerung einreihen.",
+        "Vorderbeine senken und wedeln,<BR/>nach 3 s wieder aufstehen.",
     ),
 }
 
@@ -201,7 +201,7 @@ READY_LABELS = {
     "startup": "initialisiert",
     "perform_auf": "Auf-Befehl eingereiht",
     "perform_hier": "Annäherung beendet",
-    "perform_brav": "Brav-Befehl eingereiht",
+    "perform_brav": "Brav beendet",
 }
 
 
