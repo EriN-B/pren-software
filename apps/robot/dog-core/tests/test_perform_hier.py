@@ -10,9 +10,9 @@ from dog_core.uart import DRIVE_SPEED, Uart
 PERSON = [40, 10, 120, 90]
 CROPPED = [40, 0, 160, 100]
 SHOE = [70, 80, 90, 95]
-FAR_SHOE = [70, 40, 90, 50]
-NEAR_SHOE = [70, 60, 90, 75]
-CLOSE_SHOE = [70, 80, 110, 95]
+FAR_SHOE = [70, 30, 90, 40]
+NEAR_SHOE = [70, 45, 90, 60]
+CLOSE_SHOE = [70, 70, 110, 85]
 
 
 def detections(person=None, shoes=()):
@@ -84,6 +84,7 @@ def test_levels_head_and_steers_towards_person_until_shoe_is_close(clock):
         detections(shoes=[FAR_SHOE]),
         detections(shoes=[NEAR_SHOE]),
         detections(shoes=[SHOE]),
+        detections(shoes=[SHOE]),
     )
     perform_hier.enter(machine)
     assert commands == [
@@ -102,7 +103,9 @@ def test_levels_head_and_steers_towards_person_until_shoe_is_close(clock):
 @pytest.mark.parametrize("person", [None, PERSON, CROPPED])
 @pytest.mark.parametrize("shoe", [SHOE, CLOSE_SHOE, [170, 80, 175, 95]])
 def test_close_shoe_stops_without_driving(clock, person, shoe):
-    machine, commands = machine_for(detections(person, [shoe]))
+    machine, commands = machine_for(
+        detections(person, [shoe]), detections(person, [shoe])
+    )
     perform_hier.enter(machine)
     assert commands == [("stop",), ("head_tilt", 0.0), ("stop",), ("idle",)]
     machine.shared.logger.exception.assert_not_called()
@@ -110,7 +113,9 @@ def test_close_shoe_stops_without_driving(clock, person, shoe):
 
 def test_nearest_shoe_is_preferred_over_person(clock):
     machine, _ = machine_for(
-        detections(PERSON, [[150, 40, 170, 50]]), detections(shoes=[SHOE])
+        detections(PERSON, [[150, 30, 170, 40]]),
+        detections(shoes=[SHOE]),
+        detections(shoes=[SHOE]),
     )
     perform_hier.enter(machine)
     machine.shared.uart.drive.assert_called_once_with(DRIVE_SPEED, pytest.approx(13.2))
@@ -118,7 +123,11 @@ def test_nearest_shoe_is_preferred_over_person(clock):
 
 def test_brief_dropout_keeps_last_drive_command(clock):
     machine, commands = machine_for(
-        detections(PERSON), detections(), detections(), detections(shoes=[SHOE])
+        detections(PERSON),
+        detections(),
+        detections(),
+        detections(shoes=[SHOE]),
+        detections(shoes=[SHOE]),
     )
     perform_hier.enter(machine)
     drives = [c for c in commands if c[0] == "drive"]
@@ -136,7 +145,11 @@ def test_shoes_leaving_the_frame_up_close_means_arrived(clock):
 
 
 def test_turns_in_place_to_find_the_person_then_approaches(clock):
-    frames = [detections()] * 25 + [detections(PERSON), detections(shoes=[SHOE])]
+    frames = [detections()] * 25 + [
+        detections(PERSON),
+        detections(shoes=[SHOE]),
+        detections(shoes=[SHOE]),
+    ]
     machine, commands = machine_for(*frames)
     perform_hier.enter(machine)
     rotations = [c for c in commands if c[0] == "rotate"]
@@ -160,7 +173,8 @@ def test_approach_times_out(clock):
         detections(PERSON)
     )
     perform_hier.enter(machine)
-    assert perform_hier.APPROACH_TIMEOUT <= clock[0] < 30.11
+    settle = perform_hier.HEAD_SETTLE_SECONDS
+    assert perform_hier.APPROACH_TIMEOUT + settle <= clock[0] < 30.11 + settle
     assert commands[-2:] == [("stop",), ("idle",)]
 
 
@@ -202,6 +216,42 @@ def test_logs_each_person_and_shoe_box(clock):
         if "bounding box:" in call.args[0]
     ]
     assert [call.args[1] for call in boxes] == ["Person", "Shoe", "Shoe"]
+
+
+def test_waits_for_head_to_settle_before_first_frame(clock):
+    reads_at = []
+    machine, _ = machine_for(detections(PERSON))
+    read = machine.shared.camera.read.side_effect
+    machine.shared.camera.read.side_effect = lambda: (
+        reads_at.append(clock[0]) or read()
+    )
+    perform_hier.enter(machine)
+    assert reads_at[0] >= perform_hier.HEAD_SETTLE_SECONDS
+
+
+def test_single_close_frame_does_not_stop(clock):
+    machine, commands = machine_for(
+        detections(PERSON),
+        detections(shoes=[SHOE]),
+        detections(shoes=[FAR_SHOE]),
+        detections(shoes=[SHOE]),
+        detections(shoes=[SHOE]),
+    )
+    perform_hier.enter(machine)
+    drives = [c for c in commands if c[0] == "drive"]
+    assert len(drives) == 2
+    assert commands[-2:] == [("stop",), ("idle",)]
+    machine.shared.logger.error.assert_not_called()
+
+
+def test_cut_off_shoes_from_raised_head_case(clock):
+    """Recorded case: distant shoes cut off at the bottom in one stale frame."""
+    machine, commands = machine_for(
+        detections(PERSON, [SHOE]),
+        detections(PERSON, [FAR_SHOE]),
+    )
+    perform_hier.enter(machine)
+    assert ("drive", DRIVE_SPEED, pytest.approx(-4.4)) in commands
 
 
 def test_exit_stops_motors():

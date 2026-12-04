@@ -10,10 +10,17 @@ if TYPE_CHECKING:
 
 # Level head: the camera sees the shoes from about 0.3 m up to several metres.
 HEAD_TILT_DEG = 0.0
+# The head may come from far up (idle -35 deg); frames taken while it moves show
+# distant shoes cut off at the bottom edge, which looks like "close".
+HEAD_SETTLE_SECONDS = 0.5
 APPROACH_TIMEOUT = 30.0
-# The nearest shoe's bottom edge, as a fraction of the frame height.
-SLOW_BOTTOM_FRACTION = 0.70
-CLOSE_BOTTOM_FRACTION = 0.90
+# The nearest shoe's bottom edge, as a fraction of the frame height. With the camera
+# 0.26 m up, tilted 20 deg down and 41 deg vertical FOV, 0.50 is about 0.7 m and
+# 0.70 about 0.5 m ground distance from the snout.
+SLOW_BOTTOM_FRACTION = 0.50
+CLOSE_BOTTOM_FRACTION = 0.70
+# Consecutive close frames before stopping, so one bad frame does not end Hier.
+CLOSE_FRAMES = 2
 SLOW_SPEED = 0.075
 STEER_GAIN_DEG = 22.0
 MAX_STEER_DEG = 25.0
@@ -56,10 +63,12 @@ def enter(machine: PrenMachine) -> None:
     try:
         uart.stop()
         uart.head_tilt(HEAD_TILT_DEG)
+        time.sleep(HEAD_SETTLE_SECONDS)
         started = time.monotonic()
         missing = LOST_FRAMES
         last_drive = None
         shoe_was_near = False
+        close_frames = 0
         scanned = 0.0
         scan_until = None
 
@@ -80,9 +89,21 @@ def enter(machine: PrenMachine) -> None:
             if shoe is not None:
                 bottom = shoe[3] / height
                 if bottom >= CLOSE_BOTTOM_FRACTION:
-                    machine.shared.logger.info("Shoes close; stopping Hier approach")
-                    break
+                    close_frames += 1
+                    if close_frames >= CLOSE_FRAMES:
+                        machine.shared.logger.info(
+                            "Shoes close; stopping Hier approach"
+                        )
+                        break
+                    # Wait for the next frame to confirm; send no new drive command.
+                    shoe_was_near = True
+                    missing = 0
+                    time.sleep(0.1)
+                    continue
+                close_frames = 0
                 shoe_was_near = bottom >= SLOW_BOTTOM_FRACTION
+            else:
+                close_frames = 0
 
             target = shoe or person
             if target is not None:
