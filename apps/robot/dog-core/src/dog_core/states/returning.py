@@ -17,9 +17,9 @@ PROGRESS_TIMEOUT = 8.0  # seconds without approaching home
 MAX_SPEED = DRIVE_SPEED
 MIN_SPEED = 0.075
 CONTROL_INTERVAL = 0.10
-# Nose to tail tip in apps/sim-host/src/dog_sim_host/assets/dog.xml.
-ROBOT_LENGTH = 0.65  # metres
-BACKUP_DISTANCE = ROBOT_LENGTH + 0.10
+# Snout to rear of the CAD assembly (Roboterhund-BG-01, in apps/sim-host dog.xml).
+ROBOT_LENGTH = 0.42  # metres
+BACKUP_DISTANCE = ROBOT_LENGTH + 0.05
 
 
 def enter(machine: PrenMachine) -> None:

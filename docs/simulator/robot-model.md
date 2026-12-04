@@ -9,72 +9,68 @@ Axes: **x forwards, y to the dog's left, z up**. Units: metres, kilograms, radia
 The dog starts at home (the origin) facing +x.
 
 !!! warning "Partly placeholder numbers"
-    The legs come from the CAD parts of the leg test setup (STL files in
-    `assets/meshes/STL`). Torso, head, tail, masses and the spring are still guesses from the
-    flipchart drawing. Every assumption is listed below. After a change, run
-    `uv run pytest apps/sim-host` and update this page.
+    All geometry comes from the team's CAD assembly `Roboterhund-BG-01.stl`. Masses, motor
+    strengths and the tail are still guesses. Every assumption is listed below. After a
+    change, run `uv run pytest apps/sim-host` and update this page.
 
-## From the drawing and CAD to the model
+## From the CAD to the model
 
-| Drawing / CAD part | In `dog.xml` | Source |
+`apps/sim-host/scripts/build_dog.py` reads `assets/meshes/STL/Roboterhund-BG-01.stl` (the
+whole robot in one file, millimetres, standing in `auf`, x forwards, z up), splits it into
+connected pieces, sorts them into the parts that move against each other and writes one STL
+per part into `assets/meshes/dog/`, each in its own body frame. It also writes the mesh list
+and the body tree between the `meshes:` and `parts:` markers in `dog.xml`.
+
+**Hitbox:** every part collides with the world through its own mesh. MuJoCo uses the convex
+hull of a mesh for contacts, so hollows (between the legs, under the body) are filled in.
+Dog parts never collide with each other.
+
+| CAD part | In `dog.xml` | Source |
 | --- | --- | --- |
-| Body | `torso` box 0.40 × 0.18 × 0.14 m, 2.0 kg | drawing; emergency stop ("Not") and speaker are decoration |
-| Kopf + Servo-Kopf | `head` body, `neck` hinge (z axis, 0.4 Nm) and `neck_tilt` hinge (y axis, pitch, 1.0 Nm, −0.62 to 0.85 rad) | drawing; carries camera, ears, LED matrix |
-| Kamera-Modul | `eye` camera on top of the snout, 48.8° vertical field of view, tilted 20° down | Pi camera v2 |
-| Servo-Schwanz | `tail` hinge, position servo 0.2 Nm | drawing |
-| Grundkörper.stl | `plate_*`, one mounting plate per leg, fixed to the torso | CAD; two of the four are mirrored |
-| MG946R | `servo_*` hinge + position actuator `hip_*`, 1.3 Nm, kp 25 | datasheet; shaft position assumed (see below) |
-| Antriebsstütze.stl | `crank_*`, turned by the servo, 107.4 mm between holes | CAD |
-| linkage.stl (+ Achse_linkage) | `linkage_*` on the hip axle (`hip_*` joint), 97.2 mm | CAD |
-| Bein.stl | `leg_*` on the `knee_*` joint, joints at 25 / 69 mm, wheel at 160 mm | CAD |
-| Rad.stl (+ Achse_Rad) | `wheel_left` / `wheel_right` on the front legs, r = 40 mm (Rad.stl scaled from 20 mm) | team decision 2026-12-04; velocity actuators, 0.6 Nm |
-| Rear wheels | omni wheels: `omni_rear_*` passive wheel (free hinge) with a ring of 24 free rollers (r 8 mm, axes along the rim), Rad drawn on top | omni wheels decided 2026-12-04; roller count and width assumed |
-| Zugfeder | `spring_*` tendons between linkage and leg, 600 N/m, pull above 20 mm | hooks from CAD; stiffness guessed |
+| Body, Raspberry Pi, mounting plates, leg servos, lower neck bracket | `torso` mesh, 350 × 100 × 95 mm, **2.0 kg (assumed)** | CAD |
+| Head with ears, eyes, upper neck bracket | `head` body on the neck bracket's axle: `neck` hinge (z axis, 0.4 Nm) and `neck_tilt` hinge (y axis, pitch, 1.0 Nm, −0.62 to 0.85 rad), **0.25 kg (assumed)** | CAD; pan servo not in the CAD, same axle assumed |
+| Kamera-Modul | `eye` camera in the middle of the snout's front face, 0.26 m above the floor, 48.8° vertical field of view, tilted 20° down | CAD position; Pi camera v2 |
+| Servo-Schwanz | `tail` hinge, position servo 0.2 Nm, capsule | **PLACEHOLDER**, not in the CAD yet |
+| MG946R | `servo_*` hinge + position actuator `hip_*`, 1.3 Nm, kp 25 | datasheet |
+| Drive strut | `crank_*`, turned by the servo, 77.4 mm between holes | CAD |
+| Linkage | `linkage_*` on the hip axle (`hip_*` joint), 68.0 mm | CAD |
+| Leg | `leg_*` on the `knee_*` joint, joints 30.8 mm apart, wheel axle at its foot | CAD |
+| DC gear motor | `motor_*` on the front legs, **0.1 kg (assumed)** | CAD |
+| Front wheels | `wheel_left` / `wheel_right`, r = 40 mm, mesh contact; velocity actuators, 0.6 Nm | CAD |
+| Rear wheels | `omni_rear_*`: the CAD's wheel is drawn (it shows a plain wheel); a ring of 24 invisible free rollers (r 8 mm, axes along the rim) touches the floor, so it rolls forwards and slips sideways | omni wheels decided 2026-12-04; roller count and width assumed |
 | Encoder links/rechts | `encoder_left` / `encoder_right` sensors on the wheel joints | distance = angle × radius |
 | IMU | `imu_orientation`, `imu_gyro`, `imu_accel` on the `imu` site | heading reported clockwise |
-| Ultraschallsensor | `sonar` rangefinder on the chest | shown in the viewer only |
+| Ultraschallsensor | `sonar` rangefinder on the chest | not in the CAD; position assumed |
 
-Masses of the CAD parts come from their volume at 1250 kg/m³ (3D printed PLA, assumed):
-plate 45 g, drive strut 16 g, linkage 20 g, leg 31 g, wheel 8 g. The whole dog weighs 2.8 kg.
+Leg parts get their mass from the volume of their convex hull at 1250 kg/m³ (3D printed
+PLA, assumed): drive strut 30 g, linkage 22 g, leg 84 g (front, without motor) / 59 g
+(rear), wheel 94 g. The whole dog weighs 3.4 kg.
+
+Main sizes: 419 mm from rear to snout, 363 mm high, wheelbase 227 mm, track 143 mm.
 
 ### The leg mechanism
 
-![Front left leg in auf (left) and platz (right)](images/leg-cad.png){ loading=lazy }
-
-Each leg is a four-bar linkage, built like the CAD test setup:
+Each leg is a four-bar linkage. Front legs (the rear legs are mirrored front to back),
+points in the CAD's millimetres (x, z):
 
 ```
-  plate (fixed to the torso)
-   ● hip axle ─── linkage 97.2 ───● knee
-   │                              │ leg 44 mm between joints
-   ● servo ──── drive strut 107.4 ─●
-                                   │
-                                   │ leg continues 91 mm
-                                   ◎ wheel (Rad, r 40 mm)
+  torso
+   ● servo shaft S (-200.1, 37.2) ── drive strut 77.4 ──● B (-252.0, -20.6)
+   ● hip axle    H (-220.4, 61.9) ── linkage 68.0 ──────● A (-262.4,   8.4)
+                                                          leg: A, B and the
+                                                          wheel axle W (-230.3, -80.5)
 ```
 
-The two ground pivots sit 42.6 mm apart and the leg's two joints 44 mm apart, so the
-linkage is nearly a parallelogram: **the leg stays upright while the servo raises or lowers
-the body.** The drive strut is 10 mm longer than the linkage, so the leg tilts a few degrees
-over the travel.
-
-`apps/sim-host/scripts/build_legs.py` builds the legs from the hole positions. It closes the
-four-bar, turns each plate so the leg points straight down in `auf`, stacks the parts
-sideways (plate, bars, leg, wheel), and writes the block between `legs:begin` and `legs:end`
-in `dog.xml`. After a CAD change, update the hole positions at the top of the script and run:
+The servo angle 0 is the CAD pose (`auf`); positive lowers the body. The holes were
+measured from the STL; the points are at the top of `build_dog.py`. After a CAD change,
+replace the STL and run:
 
 ```bash
-uv run python apps/sim-host/scripts/build_legs.py
+uv run python apps/sim-host/scripts/build_dog.py
 ```
 
-Assumptions in the script, to confirm with the hardware team:
-
-- **Servo shaft** at (−64, 24.85) mm on the plate: 10 mm from the centre of the servo's
-  mounting holes. The other end of the servo (24.85 → 44.85) would make a very different
-  linkage.
-- **Pairing**: hip axle → linkage → upper leg joint, servo → drive strut → lower leg joint.
-- **Spring hooks**: the small offset holes in the linkage (−53, 4) and the leg (0, 4).
-- **`auf`** has the crank 40° below horizontal (`AUF_CRANK`), legs nearly stretched.
+The script checks that it finds 4 wheels, 2 motors, 4 legs, 4 drive struts, 4 linkages and
+the 7 head pieces; if the CAD changes a lot, its sorting rules (`classify`) need a look.
 
 ## Postures
 
@@ -83,26 +79,28 @@ The servo range in `dog.xml` is −0.6 to 0.8 rad.
 
 | Posture | Front | Rear | Torso height | Servo load front / rear (of 1.3 Nm) |
 | --- | --- | --- | --- | --- |
-| `auf` | 0 | 0 | 0.26 m | 0.35 / 0.19 Nm |
-| `sitz` | 0 | +0.7 | rear lowered, nose up 11° | 0.30 / 0.25 Nm |
-| `platz` | +0.75 | +0.75 | 0.18 m | 0.34 / 0.16 Nm |
-| `vorderbeine_runter` | +0.75 | 0 | nose down 12° | 0.45 Nm front |
+| `auf` | 0 | 0 | 0.159 m | 0.38 / 0.28 Nm |
+| `sitz` | 0 | +0.7 | rear lowered, nose up 13° | 0.21 / 0.55 Nm |
+| `platz` | +0.75 | +0.75 | 0.107 m | 0.51 / 0.36 Nm |
+| `vorderbeine_runter` | +0.75 | 0 | nose down 15° | 0.68 Nm front |
 
 ## Findings so far
 
 These come from the mechanics, not from exact numbers.
 
-From the CAD legs (iteration 2):
+From the CAD assembly (iteration 3):
 
-1. **The springs matter.** Without them each front servo holds 0.61 Nm standing, half its
-   stall torque. A 600 N/m spring between the linkage and leg hooks brings that to 0.35 Nm.
-   The spring stretches when the body goes down, so it helps exactly where gravity pulls.
-   The real Zugfeder's rate and length decide how much it helps.
-2. **A leg can snap through.** If the servo jumps a large angle at once, the four-bar can
+1. **No springs.** The CAD has no tension springs, so the model has none. The servos still
+   hold `auf` at under a third of their stall torque; `vorderbeine_runter` needs half.
+2. **The camera sits lower.** In the snout it is 0.26 m above the floor (before: 0.42 m).
+   Tilted 20° down, it sees a standing person at 2 m only up to about 0.4 m; tilting the
+   head up shows more.
+
+From the CAD legs of the test setup (iteration 2), still true:
+
+3. **A leg can snap through.** If the servo jumps a large angle at once, the four-bar can
    flip into its crossed pose and stay there. The model has a knee stop at 80° and the
    emulated Pico ramps the servos; the real leg may want a mechanical stop too.
-3. **Raising is harder than lowering.** Lifting the body above `auf` (−0.6 rad) needs
-   about 0.9 Nm per front servo, 70% of stall. No posture uses it.
 
 From the first, drawing-based model (iteration 1), still true:
 
@@ -154,6 +152,5 @@ uv run --no-project --with trimesh --with fast-simplification python apps/sim-ho
 - Open `dog.xml` in MuJoCo's own viewer to look at it alone: `uv run python -m mujoco.viewer --mjcf apps/sim-host/src/dog_sim_host/assets/scene.xml`.
 - Every geom is drawn by the browser automatically. New parts need no viewer change.
 - Wheel radius, track width and wheelbase are read from the model by the Pico emulator.
-- Legs: edit `scripts/build_legs.py`, not the generated block in `dog.xml`.
-- A new CAD part: add its STL under `assets/meshes/STL`, a `<mesh>` in `dog.xml` (scale 0.001,
-  the files are in millimetres) and a geom with `class="part"`. The viewer draws it without changes.
+- Robot geometry: replace `Roboterhund-BG-01.stl` and run `scripts/build_dog.py`; do not
+  edit the generated blocks in `dog.xml`.

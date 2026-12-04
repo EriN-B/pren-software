@@ -72,7 +72,8 @@ class PicoFirmware:
         self.world = world
         model = world.model
         # Geometry is read from dog.xml so the model stays the single source of truth.
-        self.wheel_radius = float(model.geom("wheel_left").size[0])
+        # The wheel is a mesh: MuJoCo stores its half-sizes, the largest is the radius.
+        self.wheel_radius = float(max(model.geom("wheel_left").size))
         self.track_width = abs(
             world.data.body("wheel_left").xpos[1]
             - world.data.body("wheel_right").xpos[1]
