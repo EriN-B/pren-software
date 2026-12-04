@@ -12,7 +12,7 @@ site/
 # macOS
 .DS_Store
 
-# Real dog core for the simulator (apps/sim-host/scripts/core-env.sh)
+# Real dog core for the simulator (apps/sim-host/scripts/sim.sh)
 .core/
 .venv-core/
 

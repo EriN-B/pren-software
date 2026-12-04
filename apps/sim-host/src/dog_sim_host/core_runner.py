@@ -2,7 +2,7 @@
 
 The core's state machine and all its models (YOLO, MediaPipe gestures, Vosk speech) run
 unchanged. The simulator hands it a camera (`SimCamera`) and the virtual serial port;
-the microphone is the laptop's. Needs the core installed, see ``scripts/core-env.sh``.
+the microphone is the laptop's. Needs the core installed, see ``scripts/sim.sh``.
 """
 
 import importlib

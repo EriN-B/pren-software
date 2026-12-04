@@ -19,7 +19,7 @@ npm --prefix apps/dog-simulator install && npm --prefix apps/dog-simulator run d
 ```
 
 Open <http://localhost:5173>. Drive with **W A S D**, try the posture buttons, drag the view.
-To let the real dog core control it, see [core integration](core-integration.md): `apps/sim-host/scripts/core-env.sh`, then `.venv-core/bin/dog-sim --core`.
+To let the real dog core control it, run `apps/sim-host/scripts/sim.sh`, which also starts the viewer; see [core integration](core-integration.md).
 
 | Option | Default | Meaning |
 | --- | --- | --- |

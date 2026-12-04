@@ -39,41 +39,27 @@ uv sync
 ```
 
 The brain has its own environment in `apps/robot` (`uv sync` there); for the simulator,
-`apps/sim-host/scripts/core-env.sh` builds `.venv-core` with the brain and the sim host together.
+`apps/sim-host/scripts/sim.sh` builds `.venv-core` with the brain and the sim host together.
 
 ## Simulator
 
-The simulator runs in two terminals: the **sim host** (physics, emulated Pico, optionally the
-real dog core) and the **viewer** in your browser. Install once:
+One command starts everything: the **sim host** (physics, emulated Pico, the real dog core) and
+the **viewer**, which opens in your browser at <http://localhost:5173>. Ctrl+C stops both.
 
 ```sh
-uv sync
-npm --prefix apps/dog-simulator install
+apps/sim-host/scripts/sim.sh
 ```
 
-### 1. Start the sim host, pick one
-
-| You want | Command |
+| You want | Add |
 | --- | --- |
-| Just the robot, you drive it yourself | `uv run dog-sim` |
-| The real dog core, with webcam and microphone | `.venv-core/bin/dog-sim --core` |
-| The core, but use the Mac's own camera (an iPhone nearby takes camera 0) | `.venv-core/bin/dog-sim --core --webcam 1` |
-| The core without any webcam (no gestures, voice still works) | `.venv-core/bin/dog-sim --core --webcam -1` |
+| The Mac's own camera (an iPhone nearby takes camera 0) | `--webcam 1` |
+| No webcam (no gestures, voice still works) | `--webcam -1` |
+| The core from a branch or commit instead of your working tree | `--ref my-branch` |
+| Just the robot, you drive it yourself | `--no-core` |
 
-The core needs its own environment. Build it once, and again whenever `apps/robot` changes:
-
-```sh
-apps/sim-host/scripts/core-env.sh            # core from the working tree, uncommitted changes included
-apps/sim-host/scripts/core-env.sh my-branch  # or from a branch
-```
-
-### 2. Start the viewer
-
-```sh
-npm --prefix apps/dog-simulator run dev
-```
-
-Open <http://localhost:5173>.
+The core has its own environment, `.venv-core`. The script builds it on the first start and again
+whenever `apps/robot` changes, which takes about a minute; `--rebuild` forces it.
+`--help` lists all options.
 
 ### 3. Use it
 
@@ -100,7 +86,7 @@ Allow both, then restart the sim host.
 | The webcam shows your phone | Start with `--webcam 1`. The log names the camera it opened. |
 | `No webcam for gestures` in the log | Grant camera permission to your terminal or IDE, then restart. |
 | The core is stuck in a state | Click **Reset everything**. |
-| `.venv-core/bin/dog-sim` not found | Run `apps/sim-host/scripts/core-env.sh` first. |
+| The core runs old code | Start with `--rebuild`. |
 
 More: [docs/simulator/](docs/simulator/index.md), with the core setup in
 [core-integration.md](docs/simulator/core-integration.md).

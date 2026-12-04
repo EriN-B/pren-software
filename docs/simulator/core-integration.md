@@ -16,19 +16,15 @@ webcam.
 
 ## Running it
 
-The core needs ML libraries the root workspace does not install, so it gets its own environment,
-built from a git ref (e.g. `develop` or `HEAD`, script default `origin/dev-core`) without changing the core:
-
 ```bash
-apps/sim-host/scripts/core-env.sh develop
+apps/sim-host/scripts/sim.sh                  # core from the working tree
+apps/sim-host/scripts/sim.sh --ref develop    # core unchanged from a git ref
 ```
 
-```bash
-.venv-core/bin/dog-sim --core
-```
-
-Then start the viewer as usual. The top bar shows the core's state. Rerun `core-env.sh` after
-the core changes. It finds the core in `apps/robot` (dev-core since `d73d7e7`) or in
+The core needs ML libraries the root workspace does not install, so it runs from its own
+environment, `.venv-core`. The script rebuilds it whenever the core changed since the last build
+(`--rebuild` forces it), then starts the sim host with `--core` and the viewer. The top bar shows
+the core's state. With `--ref` it finds the core in `apps/robot` (dev-core since `d73d7e7`) or in
 `packages` (before).
 
 **reset** in the viewer restarts the whole sim host, world, Pico and core, because the core's

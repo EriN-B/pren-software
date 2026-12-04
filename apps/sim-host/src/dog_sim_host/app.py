@@ -62,7 +62,7 @@ class Simulator:
 
     Args:
         link: Where to put the symlink to the virtual serial port.
-        with_core: Also run the dog core (needs ``scripts/core-env.sh``).
+        with_core: Also run the dog core (needs ``scripts/sim.sh``).
         webcam: Laptop camera index for the core's gestures, or None.
     """
 
@@ -386,7 +386,7 @@ def main() -> None:
     parser.add_argument(
         "--core",
         action="store_true",
-        help="also run the dog core (scripts/core-env.sh)",
+        help="also run the dog core (scripts/sim.sh)",
     )
     parser.add_argument(
         "--webcam", type=int, default=0, help="laptop camera for gestures, -1 for none"

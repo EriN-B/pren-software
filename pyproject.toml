@@ -14,7 +14,7 @@ docs = [
 [tool.uv.workspace]
 members = ["packages/*", "apps/sim-host"]
 # apps/robot is its own workspace with the core's ML libraries (see its pyproject.toml);
-# the simulator loads that core from .venv-core (apps/sim-host/scripts/core-env.sh).
+# the simulator loads that core from .venv-core (apps/sim-host/scripts/sim.sh).
 
 [tool.uv.sources]
 dog-protocol = { workspace = true }
