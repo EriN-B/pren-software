@@ -63,8 +63,8 @@ npm --prefix apps/dog-simulator install
 The core needs its own environment. Build it once, and again whenever `apps/robot` changes:
 
 ```sh
-apps/sim-host/scripts/core-env.sh develop    # core from develop (or HEAD)
-apps/sim-host/scripts/core-env.sh my-branch  # or from another branch
+apps/sim-host/scripts/core-env.sh            # core from the working tree, uncommitted changes included
+apps/sim-host/scripts/core-env.sh my-branch  # or from a branch
 ```
 
 ### 2. Start the viewer

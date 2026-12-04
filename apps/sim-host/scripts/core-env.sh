@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
-# Builds .venv-core: the simulator plus the real dog core, taken unchanged from a git ref.
+# Builds .venv-core: the simulator plus the real dog core.
 #
-#   apps/sim-host/scripts/core-env.sh            # core from origin/dev-core
-#   apps/sim-host/scripts/core-env.sh my-branch  # or any other ref
+#   apps/sim-host/scripts/core-env.sh            # core from the working tree, uncommitted changes included
+#   apps/sim-host/scripts/core-env.sh my-branch  # or unchanged from any git ref
 #   .venv-core/bin/dog-sim --core
 #
 # The core's packages need ML libraries (mediapipe, ultralytics, vosk, OpenCV) that this
 # branch does not install, so they live in their own environment. Rerun after core changes.
 set -euo pipefail
 
-ref=${1:-origin/dev-core}
+ref=${1:-}
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-git fetch -q origin 2>/dev/null || true
-
-# Where the core lives on that ref: apps/robot since 2026-11-20, packages before.
-core=packages
-if git cat-file -e "$ref:apps/robot/dog-core" 2>/dev/null; then core=apps/robot; fi
 
 rm -rf .core && mkdir .core
 # The whole folder: the core packages refer to each other as a uv workspace.
-git archive "$ref" "$core" | tar -x -C .core
+if [ -n "$ref" ]; then
+  git fetch -q origin 2>/dev/null || true
+  # Where the core lives on that ref: apps/robot since 2026-11-20, packages before.
+  core=packages
+  if git cat-file -e "$ref:apps/robot/dog-core" 2>/dev/null; then core=apps/robot; fi
+  git archive "$ref" "$core" | tar -x -C .core
+  source="$ref ($(git rev-parse --short "$ref"))"
+else
+  # Tracked and untracked files as they are on disk, without ignored ones.
+  core=apps/robot
+  git ls-files -z -co --exclude-standard "$core" | tar --null -T - -cf - | tar -x -C .core
+  source="working tree"
+fi
 
 uv venv -q --allow-existing --python 3.12 .venv-core
 py=.venv-core/bin/python
@@ -31,4 +38,4 @@ uv pip install -q --python "$py" --reinstall-package dog-core --reinstall-packag
   -e packages/dog-protocol "mujoco>=4.0.1" "websockets>=17.3" ncnn  # ncnn: YOLO model format
 uv pip install -q --python "$py" --no-deps -e apps/sim-host
 
-echo "Core from $ref ($(git rev-parse --short "$ref")) ready: .venv-core/bin/dog-sim --core"
+echo "Core from $source ready: .venv-core/bin/dog-sim --core"
