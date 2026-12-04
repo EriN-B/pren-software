@@ -40,7 +40,7 @@ Dog parts never collide with each other.
 | Rear wheels | `omni_rear_*`: the CAD's wheel is drawn (it shows a plain wheel); a ring of 24 invisible free rollers (r 8 mm, axes along the rim) touches the floor, so it rolls forwards and slips sideways | omni wheels decided 2026-12-04; roller count and width assumed |
 | Encoder links/rechts | `encoder_left` / `encoder_right` sensors on the wheel joints | distance = angle × radius |
 | IMU | `imu_orientation`, `imu_gyro`, `imu_accel` on the `imu` site | heading reported clockwise |
-| Ultraschallsensor | `sonar` rangefinder on the chest | not in the CAD; position assumed |
+| Ultraschallsensor | `sonar` rangefinder at the front end, about 22 mm above the floor when standing, looking forwards | not in the CAD; concept says front end near the floor, height assumed |
 
 Leg parts get their mass from the volume of their convex hull at 1250 kg/m³ (3D printed
 PLA, assumed): drive strut 30 g, linkage 22 g, leg 84 g (front, without motor) / 59 g

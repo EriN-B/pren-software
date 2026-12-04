@@ -172,8 +172,9 @@ def build() -> tuple[str, list[str], float]:
     lines = [
         '      <geom name="torso" class="hull" mesh="torso" mass="2.0"/>',
         '      <site name="imu" pos="0 0 0" size="0.01"/>',
-        "      <!-- Ultrasonic sensor on the chest, looking forwards (a rangefinder measures along +z of its site). -->",
-        f'      <site name="sonar" pos="{fmt(to_dog(-168.4, 20.0))}" zaxis="1 0 0" size="0.008"/>',
+        "      <!-- Ultrasonic sensor at the front end near the floor (concept), about 22 mm above it when standing, so",
+        "           it sees the 44 mm bone; looking forwards (a rangefinder measures along +z of its site). -->",
+        f'      <site name="sonar" pos="{fmt(to_dog(-168.4, -96.5))}" zaxis="1 0 0" size="0.008"/>',
         "",
         f'      <body name="head" pos="{fmt(neck)}">',
         '        <joint name="neck" type="hinge" axis="0 0 1" range="-0.8 0.8" damping="0.05"/>',

@@ -386,3 +386,16 @@ def test_light_reads_back_what_was_set():
     world.set_light(brightness=7, elevation=-10, azimuth=0, ambient=-1)  # clamped
     assert world.light["brightness"] == 1 and world.light["ambient"] == 0
     assert world.light["elevation"] == 5.0
+
+
+@pytest.mark.parametrize("yaw", [0, 45, 90])
+def test_sonar_near_the_floor_sees_the_bone(robot, yaw):
+    # The search stops on the sonar; the chest height of earlier models looked over the bone.
+    world, pico = robot
+    sonar_x = world.data.site("sonar").xpos[0]
+    for distance in (0.3, 0.1):
+        world.place("bone", sonar_x + distance + 0.04, dog(world)[1], yaw)
+        world.advance(0.05, pico.control)
+        measured = pico.measurements()["distance_mm"]
+        assert measured is not None
+        assert measured <= distance * 1000 + 50

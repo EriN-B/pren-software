@@ -1,5 +1,6 @@
 """Exercise bone detection dropouts with recorded frames and a fake clock."""
 
+from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -24,9 +25,13 @@ def clock(monkeypatch):
     return now
 
 
-def machine_for(*boxes):
+def machine_for(*boxes, sonar_mm=None):
+    """Fake machine; sonar_mm gives the ultrasonic distance per frame (None: no packet)."""
     commands = []
     frame_number = [0]
+    inboxes: dict[str, Queue] = {}
+    position = [0.0]
+    sonar = iter(sonar_mm or [])
     frame = SimpleNamespace(shape=(100, 200, 3))
     pending = iter(boxes)
     current = [None]
@@ -37,7 +42,23 @@ def machine_for(*boxes):
             current[0] = next(pending)
         except StopIteration:
             return False, None
+        distance = next(sonar, None)
+        if distance is not None and "measurements" in inboxes:
+            inboxes["measurements"].put({"type": "measurements", "distance_mm": distance})
         return True, frame
+
+    def drive(speed, angle):
+        commands.append(("drive", frame_number[0]))
+        # Odometry follows every drive command as if it ran for 50 ms.
+        position[0] += speed * 0.05
+        if "odometry" in inboxes:
+            inboxes["odometry"].put(
+                {
+                    "type": "odometry",
+                    "left_distance_m": position[0],
+                    "right_distance_m": position[0],
+                }
+            )
 
     def detect(image):
         box = current[0]
@@ -57,9 +78,11 @@ def machine_for(*boxes):
         ),
         signal=Mock(),
     )
-    machine.shared.uart.drive.side_effect = lambda speed, angle: commands.append(
-        ("drive", frame_number[0])
+    machine.shared.uart.subscribe.side_effect = lambda kind: inboxes.setdefault(
+        kind, Queue()
     )
+    machine.shared.uart.drive.side_effect = drive
+    machine.position = position
     machine.shared.uart.stop.side_effect = lambda: commands.append(
         ("stop", frame_number[0])
     )
@@ -109,38 +132,6 @@ def test_reacquisition_resets_consecutive_miss_count(clock):
     machine.shared.logger.exception.assert_not_called()
 
 
-def test_close_bone_requires_three_misses_before_stopping_and_signalling(clock):
-    machine, commands = machine_for(*CLOSING_BONES, None, None, None, BONE)
-    machine.signal.side_effect = lambda: commands.append(("found", 6))
-
-    searching.enter(machine)
-
-    assert commands == [
-        ("stop", 0),
-        ("drive", 1),
-        ("drive", 2),
-        ("drive", 3),
-        ("stop", 6),
-        ("stop", 6),
-        ("found", 6),
-    ]
-    assert machine.shared.camera.read.call_count == 6
-    machine.signal.assert_called_once_with()
-    machine.shared.logger.exception.assert_not_called()
-
-
-def test_close_history_resets_when_bone_is_reacquired(clock):
-    machine, commands = machine_for(
-        *CLOSING_BONES, None, CLOSING_BONES[-1], *([None] * 6)
-    )
-
-    searching.enter(machine)
-
-    assert [number for action, number in commands if action == "stop"] == [0, 11, 12]
-    machine.signal.assert_not_called()
-    machine.shared.logger.exception.assert_not_called()
-
-
 def test_camera_failure_stops_even_during_dropout_tolerance(clock):
     machine, commands = machine_for(BONE, None)
 
@@ -183,17 +174,6 @@ def test_head_tilt_tracks_bone_vertically_and_resets_on_exit(clock):
     assert tilts[-1] == 0.0
 
 
-def test_close_bone_detected_via_head_tilt_transitions_to_found(clock):
-    # Repeatedly low in frame drives head_tilt >= CLOSE_TILT_DEG, then 3 misses trigger found.
-    low_bone = [80, 72, 120, 84]
-    machine, _ = machine_for(*([low_bone] * 8), None, None, None)
-
-    searching.enter(machine)
-
-    machine.signal.assert_called_once_with()
-    assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)
-
-
 def test_recovery_turns_toward_last_known_side_and_reacquires(clock):
     right_bone = [140, 42, 180, 58]  # error > 0 (right side), center_y = 0.50
     machine, _ = machine_for(right_bone, *([None] * 8), right_bone)
@@ -230,3 +210,80 @@ def test_recovery_stops_after_timeout_instead_of_looping_forever(clock):
     assert machine.shared.camera.read.call_count < 180
     machine.signal.assert_not_called()
     assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)
+
+
+def test_close_bone_out_of_view_creeps_on_without_claiming_found(clock):
+    # Leaving the frame alone is no arrival any more: only the sonar reports found.
+    machine, commands = machine_for(*CLOSING_BONES, None, None, None, None)
+
+    searching.enter(machine)
+
+    assert [frame for action, frame in commands if action == "drive"] == [1, 2, 3, 4, 5, 6, 7]
+    machine.signal.assert_not_called()
+    machine.shared.logger.exception.assert_not_called()
+
+def test_close_bone_lost_too_long_starts_recovery(clock):
+    machine, _ = machine_for(
+        *CLOSING_BONES, *([None] * (searching.CLOSE_BLIND_FRAMES + 25))
+    )
+    rotations = []
+    machine.shared.uart.rotate.side_effect = rotations.append
+
+    searching.enter(machine)
+
+    assert len(rotations) > 1  # initial 180 degree turn, then recovery (backs up first, then scans)
+    machine.signal.assert_not_called()
+
+def test_close_bone_detected_via_head_tilt_then_sonar_reports_found(clock):
+    # Repeatedly low in frame drives head_tilt >= CLOSE_TILT_DEG; the sonar ends the search.
+    low_bone = [80, 72, 120, 84]
+    machine, _ = machine_for(
+        *([low_bone] * 8), None, None, None, sonar_mm=[*([300] * 8), 200, 100, 40]
+    )
+
+    searching.enter(machine)
+
+    machine.signal.assert_called_once_with()
+    assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)
+
+def test_sonar_close_to_a_visible_bone_drives_five_cm_then_found(clock):
+    # Regression: pushing the bone kept it in frame, so search never reported found.
+    machine, commands = machine_for(
+        *([BONE] * 10), sonar_mm=[300, 150, 80, 45, 40, 35, 30, 25, 20, 15]
+    )
+    machine.signal.side_effect = lambda: commands.append(("found", None))
+
+    searching.enter(machine)
+
+    assert machine.shared.camera.read.call_count == 4
+    # Triggered at 45 mm: drives the measured distance plus FINAL_APPROACH_M.
+    assert machine.position[0] >= 0.045 + searching.FINAL_APPROACH_M
+    assert commands[-2:] == [("stop", 4), ("found", None)]
+    machine.signal.assert_called_once_with()
+    machine.shared.logger.exception.assert_not_called()
+
+def test_sonar_close_without_a_bone_in_view_is_not_found(clock):
+    # A pylon or wall in front of the sonar must not end the search.
+    machine, _ = machine_for(None, None, None, None, sonar_mm=[40, 30, 20, 10])
+
+    searching.enter(machine)
+
+    machine.signal.assert_not_called()
+
+def test_far_sonar_reading_keeps_approaching(clock):
+    machine, _ = machine_for(*([BONE] * 4), sonar_mm=[900, 300, 100, 60])
+
+    searching.enter(machine)
+
+    machine.signal.assert_not_called()
+    assert machine.shared.camera.read.call_count == 5
+
+def test_sonar_finds_a_close_bone_the_camera_no_longer_sees(clock):
+    # Right in front of the dog the bone is below the snout camera.
+    machine, _ = machine_for(*CLOSING_BONES, None, sonar_mm=[200, 120, 70, 40])
+
+    searching.enter(machine)
+
+    machine.signal.assert_called_once_with()
+    assert machine.position[0] >= 0.04 + searching.FINAL_APPROACH_M
+

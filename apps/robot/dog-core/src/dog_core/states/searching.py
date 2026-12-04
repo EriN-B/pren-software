@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from queue import Empty, Queue
 from typing import TYPE_CHECKING
 
 from dog_core.uart import DRIVE_SPEED
@@ -14,7 +15,9 @@ CLOSE_BOTTOM_FRACTION = 0.88
 CLOSE_CENTER_TOLERANCE = 0.15
 # Keep the last drive command through brief detection dropouts.
 LOST_BONE_STOP_FRAMES = 6
-MISSING_CONFIRMATION_FRAMES = 3
+# A close bone drops below the snout camera: creep straight on for at most this many
+# frames, so the sonar can reach it, before searching for it again.
+CLOSE_BLIND_FRAMES = 30
 
 # Head tilt tracking (positive degrees tilt the head down).
 HEAD_TILT_MIN_DEG = -20.0
@@ -32,6 +35,60 @@ RECOVERY_TURN_WAIT_FRAMES = 8
 RECOVERY_CREEP_FRAMES = 15
 RECOVERY_REVERSE_SPEED = -0.075
 RECOVERY_CREEP_SPEED = 0.075
+
+# Arrival by the ultrasonic sensor at the front, near the floor. The camera alone misses
+# it: pushing the bone keeps it in frame. Once the camera has the bone (now, a few frames
+# ago, or it was already close) and the sonar reports it this close, drive straight on
+# (measured by odometry) the measured distance plus FINAL_APPROACH_M, so the front wheels
+# or motors touch it, then found. The sonar sits ahead of the wheels: in the simulator
+# contact came 30 mm (bone across) to 140 mm (bone lengthwise, between the wheels) after
+# a 50 mm reading, so about 200 mm in total covers every orientation with margin.
+SONAR_TRIGGER_MM = 50
+SONAR_MAX_AGE_SECONDS = 0.5
+FINAL_APPROACH_M = 0.15
+FINAL_APPROACH_SPEED = 0.075
+FINAL_APPROACH_TIMEOUT_SECONDS = 5.0
+
+
+def _drain(inbox: Queue) -> dict | None:
+    """Return the newest message in the inbox, or None if it is empty."""
+    latest = None
+    while True:
+        try:
+            latest = inbox.get_nowait()
+        except Empty:
+            return latest
+
+
+def _odometry_distance(message: dict) -> float:
+    return (float(message["left_distance_m"]) + float(message["right_distance_m"])) / 2
+
+
+def _final_approach(machine: PrenMachine, odometry: Queue, target_m: float) -> None:
+    """Drive target_m straight on, measured by odometry, then stop."""
+    uart, log = machine.shared.uart, machine.shared.logger
+    start = _drain(odometry)
+    started = time.monotonic()
+    driven = 0.0
+    while time.monotonic() - started < FINAL_APPROACH_TIMEOUT_SECONDS:
+        # Renew every cycle: the Pico stops after its drive timeout.
+        uart.drive(FINAL_APPROACH_SPEED, 0.0)
+        time.sleep(0.05)
+        latest = _drain(odometry)
+        if latest is None:
+            continue
+        if start is None:
+            start = latest
+            continue
+        driven = _odometry_distance(latest) - _odometry_distance(start)
+        if driven >= target_m:
+            break
+    else:
+        log.warning(
+            "Final approach timed out after %.2f m of %.2f m", driven, target_m
+        )
+    uart.stop()
+    log.info("Final approach done (%.3f m)", driven)
 
 
 def _update_head_tilt(current_deg: float, center_y: float) -> float | None:
@@ -83,6 +140,10 @@ def enter(machine: PrenMachine) -> None:
     recovery_plan: list[tuple[str, float, int]] = []
     recovery_index = 0
     recovery_phase_frames = 0
+    sonar_mm: int | None = None
+    sonar_at = 0.0
+    sonar = machine.shared.uart.subscribe("measurements")
+    odometry = machine.shared.uart.subscribe("odometry")
 
     try:
         machine.shared.uart.head_tilt(0.0)
@@ -115,26 +176,47 @@ def enter(machine: PrenMachine) -> None:
                 machine.shared.logger.info("No bone found after 8 seconds; stopping")
                 return
 
+            measurement = _drain(sonar)
+            if measurement is not None:
+                sonar_mm = measurement.get("distance_mm")
+                sonar_at = time.monotonic()
+            sonar_fresh = time.monotonic() - sonar_at <= SONAR_MAX_AGE_SECONDS
+            bone_recent = bool(boxes) or (
+                bone_seen and (bone_close or missing_frames < LOST_BONE_STOP_FRAMES)
+            )
+            if (
+                bone_recent
+                and sonar_fresh
+                and sonar_mm is not None
+                and sonar_mm <= SONAR_TRIGGER_MM
+            ):
+                target_m = sonar_mm / 1000 + FINAL_APPROACH_M
+                machine.shared.logger.info(
+                    "Sonar sees the bone at %d mm; driving %.0f mm on to touch it",
+                    sonar_mm,
+                    target_m * 1000,
+                )
+                _final_approach(machine, odometry, target_m)
+                break
+
             if not boxes:
                 if bone_seen:
                     missing_frames += 1
-                    stop_after = (
-                        MISSING_CONFIRMATION_FRAMES
-                        if bone_close
-                        else LOST_BONE_STOP_FRAMES
-                    )
-                    if missing_frames == stop_after:
+                    if bone_close:
+                        if missing_frames <= CLOSE_BLIND_FRAMES:
+                            # Renew every frame: the Pico stops after its drive timeout.
+                            machine.shared.uart.drive(FINAL_APPROACH_SPEED, 0.0)
+                        else:
+                            machine.shared.uart.stop()
+                            machine.shared.logger.info(
+                                "Sonar did not reach the close bone; searching again"
+                            )
+                            bone_close = False
+                    elif missing_frames == LOST_BONE_STOP_FRAMES:
                         machine.shared.uart.stop()
                         machine.shared.logger.info(
-                            "Bone missing for %d frames; stopping (previously close: %s)",
-                            missing_frames,
-                            bone_close,
+                            "Bone missing for %d frames; stopping", missing_frames
                         )
-                    if bone_close and missing_frames >= MISSING_CONFIRMATION_FRAMES:
-                        machine.shared.logger.info(
-                            "Close bone has left the frame; transitioning to found"
-                        )
-                        break
                     if not bone_close and missing_frames > LOST_BONE_STOP_FRAMES:
                         now = time.monotonic()
                         if recovery_started is None:
@@ -269,6 +351,8 @@ def enter(machine: PrenMachine) -> None:
     finally:
         machine.shared.uart.stop()
         machine.shared.uart.head_tilt(0.0)
+        machine.shared.uart.unsubscribe("measurements", sonar)
+        machine.shared.uart.unsubscribe("odometry", odometry)
 
     machine.signal()
 
