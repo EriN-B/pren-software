@@ -45,7 +45,7 @@ Turning is the Pi's job: different wheel speeds, checked against the gyro.
 | `distance_mm` | ultrasonic distance; `null` when nothing is within 4 m |
 | `accel_m_s2` | acceleration including gravity (about 9.81 up at rest), torso axes: x forwards, y left, z up |
 | `gyro_deg_s` | rotation rate about the same axes |
-| `encoder_*` | wheel speed in rpm and running angle in degrees, forwards positive; distance = angle in rad × 20 mm |
+| `encoder_*` | wheel speed in rpm and running angle in degrees, forwards positive; distance = angle in rad × 40 mm (wheel radius) |
 | `servos_deg` | **last commanded** angle per servo; hobby servos do not report their real position |
 | `emergency_stop` | Not-Aus pressed; the Pico stops the wheels by itself |
 
