@@ -20,6 +20,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
 const TRAIL_POINTS = 3000;
+const UP = new THREE.Vector3(0, 0, 1);
 
 export class SimScene {
   /**
@@ -62,6 +63,8 @@ export class SimScene {
 
     /** @type {THREE.Mesh[]} One mesh per MuJoCo geom, in scene order. */
     this.meshes = [];
+    /** @type {THREE.Mesh[]} Photos (the person), turned to whichever camera draws them. */
+    this.photos = [];
     this.group = new THREE.Group();
     this.scene.add(this.group);
     this.trail = this.createTrail();
@@ -121,6 +124,7 @@ export class SimScene {
       this.group.add(mesh);
       return mesh;
     });
+    this.photos = this.meshes.filter((mesh) => mesh.userData.photo);
     this.clearTrail();
     const grid = new THREE.GridHelper(6, 24, "#55605a", "#3a423d");
     grid.rotation.x = Math.PI / 2; // GridHelper lies in x-z; our floor is x-y
@@ -217,13 +221,26 @@ export class SimScene {
       this.camera.position.add(shift);
     }
     this.controls.update();
+    this.facePhotos(this.camera);
     this.renderer.render(this.scene, this.camera);
     if (this.eyeCanvas.hidden) return;
     // The real camera sees neither the trail nor our spring lines.
     const overlays = [this.trail, ...this.springs];
     overlays.forEach((object) => (object.visible = false));
+    this.facePhotos(this.eye);
     this.eyeRenderer.render(this.scene, this.eye);
     overlays.forEach((object) => (object.visible = true));
+  }
+
+  /**
+   * Turn every photo about the vertical to face a camera, as MuJoCo does for the dog's.
+   * @param {THREE.Camera} camera
+   */
+  facePhotos(camera) {
+    for (const photo of this.photos) {
+      const { x, y } = camera.position.clone().sub(photo.position);
+      photo.quaternion.setFromAxisAngle(UP, Math.atan2(y, x));
+    }
   }
 
   resize() {
@@ -266,6 +283,7 @@ function partGeometry(part) {
  */
 function createMesh(geom, parts) {
   const [a, b, c] = geom.size;
+  if (geom.image) return createPhoto(geom, geom.image);
   /** @type {THREE.BufferGeometry} */
   let shape;
   switch (geom.type) {
@@ -305,6 +323,30 @@ function createMesh(geom, parts) {
   mesh.visible = alpha > 0; // contact-only shapes (wheel tyres, casters) stay hidden
   mesh.castShadow = geom.type !== "plane" && alpha === 1;
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * A photo standing upright: width along the local y, height along z, front towards +x.
+ * @param {Geom} geom The thin box that holds the photo.
+ * @param {string} image PNG data URL with transparency.
+ * @returns {THREE.Mesh}
+ */
+function createPhoto(geom, image) {
+  const [, b, c] = geom.size;
+  const shape = new THREE.PlaneGeometry(2 * b, 2 * c).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
+  const texture = new THREE.TextureLoader().load(image);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    alphaTest: 0.5,
+    side: THREE.DoubleSide,
+    roughness: 0.8,
+  });
+  const mesh = new THREE.Mesh(shape, material);
+  mesh.name = geom.name;
+  mesh.castShadow = true;
+  mesh.userData.photo = true;
   return mesh;
 }
 

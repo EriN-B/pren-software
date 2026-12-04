@@ -14,7 +14,7 @@ import mujoco
 import numpy as np
 
 from dog_sim_host.core_adapters import HEIGHT, WIDTH
-from dog_sim_host.world import SCENE_PATH
+from dog_sim_host.world import SCENE_PATH, turn_person_to
 
 FOVY = 48.8  # degrees, the dog's camera in dog.xml
 FLOOR_HALF = 6.0  # m, the floor plane's half size in scene.xml
@@ -99,8 +99,9 @@ class Scene:
         mujoco.mj_forward(self.model, self.data)
 
     def place_person(self, x: float, y: float) -> None:
-        """Stand the person (with its shoes) at a spot; `FAR_AWAY` hides it."""
+        """Stand the person at a spot, facing the camera; `FAR_AWAY` hides it."""
         self.data.mocap_pos[self.person] = (x, y, 0)
+        turn_person_to(self.model, self.data, self.model.cam_pos[self.camera])
         mujoco.mj_forward(self.model, self.data)
 
     def set_look(

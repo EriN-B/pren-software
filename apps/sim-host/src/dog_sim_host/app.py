@@ -12,6 +12,7 @@ One asyncio loop does everything, in this order, every few milliseconds:
 
 import argparse
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -31,7 +32,7 @@ from dog_sim_host.core_runner import CoreRunner
 from dog_sim_host.log_buffer import LogBuffer
 from dog_sim_host.pico import PicoFirmware
 from dog_sim_host.uart_link import DEFAULT_LINK, PtyLink
-from dog_sim_host.world import DETECTABLE, World
+from dog_sim_host.world import DETECTABLE, SCENE_PATH, World
 
 log = logging.getLogger("dog_sim_host")
 uart_log = logging.getLogger("dog_sim_host.uart")
@@ -249,6 +250,11 @@ class Simulator:
                 "size": model.geom_size[i].round(4).tolist(),
                 "rgba": _colour(model, i).round(3).tolist(),
             }
+            if geom["name"] == "person":  # the photo, see scene.xml
+                png = (SCENE_PATH.parent / "person.png").read_bytes()
+                geom["image"] = (
+                    "data:image/png;base64," + base64.b64encode(png).decode()
+                )
             if model.geom_dataid[i] >= 0 and geom["type"] == "mesh":
                 geom["mesh"] = model.mesh(model.geom_dataid[i]).name
             geoms.append(geom)

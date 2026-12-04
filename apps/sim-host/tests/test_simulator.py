@@ -197,9 +197,9 @@ def test_measurement_packet_has_raw_sensor_values(robot):
     packet = pico.measurements()
     assert packet["accel_m_s2"][2] == pytest.approx(9.81, abs=0.1)  # gravity included
     assert packet["distance_mm"] is None  # nothing within 4 m straight ahead
-    world.place("person", dog(world)[0] + 1.0, 0.09)  # one leg straight ahead
+    world.place("person", dog(world)[0] + 1.0, 0.0)  # the photo straight ahead
     world.advance(0.1, pico.control)
-    assert 700 < pico.measurements()["distance_mm"] < 800  # 1 m minus nose and legs
+    assert 760 < pico.measurements()["distance_mm"] < 860  # 1 m minus the nose
     drive_wheels(world, pico, 100, 100, 0.5)
     packet = pico.measurements()
     assert packet["encoder_left"]["angle_deg"] > 0  # forwards counts up

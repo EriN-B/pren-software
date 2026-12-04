@@ -2,6 +2,15 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-04 · The person is a photo
+
+- The capsule person is gone. In its place stands a cut-out photo of a real person (1.80 m,
+  CC BY 2.0, see `scene.xml`) that turns to face whichever camera draws it, in MuJoCo and in
+  the browser viewer. The core's detector finds person and shoes on it up to about 3 m.
+- The dog no longer bumps into the person, and the ultrasonic sensor sees the photo's plane.
+- Dropped: rendering the sim person into the training set. Teaching the detector capsules
+  helps nobody; a real photo needs no training.
+
 ## 2026-12-04 · The core runs the retrained detector
 
 - The YOLO26n weights trained on real and rendered frames (`bone-detector.pt`) are now the

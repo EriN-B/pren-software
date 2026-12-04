@@ -19,9 +19,7 @@ SCENE_PATH = Path(__file__).parent / "assets" / "scene.xml"
 #: Geoms the simulated camera can detect, grouped by the label the detector reports.
 DETECTABLE = {
     "bone": ("bone",),
-    "person": ("person_leg_left", "person_leg_right", "person_torso", "person_head"),
-    "shoe_left": ("shoe_left",),
-    "shoe_right": ("shoe_right",),
+    "person": ("person",),
 }
 
 
@@ -91,6 +89,8 @@ class World:
             control: Called before every physics step to set `data.ctrl`.
         """
         steps = int(seconds / self.model.opt.timestep)
+        if steps:
+            turn_person_to(self.model, self.data, self.data.cam("eye").xpos)
         for _ in range(steps):
             control()
             mujoco.mj_step(self.model, self.data)
@@ -226,6 +226,17 @@ class World:
             camera.xmat.reshape(3, 3).copy(),
             geoms,
         )
+
+
+def turn_person_to(model: mujoco.MjModel, data: mujoco.MjData, camera) -> None:
+    """Turn the person's photo to face a camera, so it never shows its edge.
+
+    Takes effect at the next physics step or forward pass.
+    """
+    mocap = model.body("person").mocapid[0]
+    dx, dy = np.asarray(camera)[:2] - data.mocap_pos[mocap][:2]
+    half = math.atan2(dy, dx) / 2  # the photo shows on the body's +x side
+    data.mocap_quat[mocap] = (math.cos(half), 0, 0, math.sin(half))
 
 
 def _half_size(model: mujoco.MjModel, geom_id: int) -> np.ndarray:

@@ -130,6 +130,10 @@ competition so the core's detector works on the rendered images (see
   area is a 30° segment with its tip at the dog, behind it: two tape lines from the circle to
   5 m, where the pylons stand. The circle is open between the lines; there is no far arc.
   White tape, 5 cm. `scripts/build_field.py` generates it into `scene.xml`.
+- **Person**: for the dog's camera a full-length photo of a real person, 1.80 m, cut out of
+  ["Mads Thimmer"](https://www.flickr.com/photos/14895421@N00/6805757378) by Innovation Lab
+  (CC BY 2.0) into `person.png`. It always turns to face the camera that draws it (the dog's,
+  or yours in the viewer), so its edge never shows. The dog does not bump into it.
 - **Viewer-only marker** (geom group 4): the home disk. It is not on the real floor, so the
   dog's camera does not render it.
 

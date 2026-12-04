@@ -16,6 +16,7 @@
  * @property {number[]} size
  * @property {number[]} rgba Colour, each channel 0..1.
  * @property {string} [mesh] Key into `SceneMessage.meshes`, only for type "mesh".
+ * @property {string} [image] PNG data URL: a photo standing in the geom's y-z plane, seen from +x.
  */
 
 /**

@@ -25,6 +25,7 @@ class Geom(TypedDict):
     size: list[float]
     rgba: list[float]
     mesh: NotRequired[str]  # key into SceneMessage.meshes, only for type "mesh"
+    image: NotRequired[str]  # PNG data URL: a photo standing in the geom's y-z plane
 
 
 class Mesh(TypedDict):

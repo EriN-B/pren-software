@@ -253,7 +253,7 @@ export class Panel {
     };
 
     for (const [label, position] of Object.entries(detections)) {
-      draw(position, label.replace("_", " "), "rgb(17 17 17 / 0.82)", true); // real position
+      draw(position, label, "rgb(17 17 17 / 0.82)", true); // real position
     }
     for (const found of coreDetections) {
       draw(found.box, `${found.label} ${found.confidence.toFixed(2)}`, "#1e9e4a", false); // a hit

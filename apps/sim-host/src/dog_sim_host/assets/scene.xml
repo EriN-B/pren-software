@@ -38,6 +38,10 @@
     <material name="bone" rgba="0.95 0.94 0.9 1" specular="0.3" shininess="0.4"/>
     <!-- Scan of a real bone, scaled to 21 cm by scripts/prepare_bone.py (210 x 74 x 44 mm). -->
     <mesh name="bone" file="meshes/STL/Knochen_sim.stl" scale="0.001 0.001 0.001"/>
+    <!-- A real person, 1.80 m, cut out of the photo "Mads Thimmer" by Innovation Lab, CC BY 2.0,
+         https://www.flickr.com/photos/14895421@N00/6805757378 (apple on the head removed). -->
+    <texture name="person" type="2d" file="person.png" nchannel="4"/>
+    <material name="person" texture="person" rgba="1 1 1 0.99"/>
   </asset>
 
   <worldbody>
@@ -160,14 +164,10 @@
       <geom name="bone" type="mesh" mesh="bone" mass="0.05" material="bone" contype="1" conaffinity="1"/>
     </body>
 
-    <!-- Mocap: the person does not fall over; the viewer moves it around. Geoms named person_* and shoe_* are detectable. -->
+    <!-- Mocap: the person does not fall over; the viewer moves it around. A photo, turned
+         towards the camera that draws it; the dog does not bump into it. -->
     <body name="person" mocap="true" pos="1.6 -0.4 0">
-      <geom name="person_leg_left" type="capsule" fromto="0 0.09 0.08 0 0.09 0.85" size="0.06" rgba="0.2 0.25 0.4 1" contype="0" conaffinity="1"/>
-      <geom name="person_leg_right" type="capsule" fromto="0 -0.09 0.08 0 -0.09 0.85" size="0.06" rgba="0.2 0.25 0.4 1" contype="0" conaffinity="1"/>
-      <geom name="person_torso" type="box" size="0.11 0.2 0.3" pos="0 0 1.2" rgba="0.75 0.35 0.3 1" contype="0" conaffinity="1"/>
-      <geom name="person_head" type="sphere" size="0.11" pos="0 0 1.65" rgba="0.87 0.72 0.6 1" contype="0" conaffinity="1"/>
-      <geom name="shoe_left" type="box" size="0.13 0.05 0.04" pos="-0.03 0.09 0.04" rgba="0.12 0.12 0.12 1" contype="0" conaffinity="1"/>
-      <geom name="shoe_right" type="box" size="0.13 0.05 0.04" pos="-0.03 -0.09 0.04" rgba="0.12 0.12 0.12 1" contype="0" conaffinity="1"/>
+      <geom name="person" type="box" size="0.002 0.29 0.9" pos="0 0 0.9" material="person" contype="0" conaffinity="0"/>
     </body>
   </worldbody>
 </mujoco>
