@@ -58,6 +58,3 @@ class AudioModel:
                 if partial in commands:
                     logger.info(f"PARTIAL COMMAND: {partial!r}")
                     yield partial
-
-    def stop_transcription_stream(self):
-        self.shouldStream = False

@@ -5,6 +5,8 @@ repo_url: https://github.com/EriN-B/pren-software
 edit_uri: edit/develop/docs/
 exclude_docs: |
   agents/
+  simulator/DESIGN.md
+  simulator/PRODUCT.md
 
 theme:
   name: material

@@ -88,7 +88,7 @@ One entry per iteration: what changed, what we learned, what is next. Newest fir
 
 ## 2026-11-20 · The viewer as a working tool
 
-- New layout, light theme as PRODUCT.md asks, in a race-timing look: a run clock started by
+- New layout, light theme as PRODUCT.md (docs/simulator/PRODUCT.md) asks, in a race-timing look: a run clock started by
   SUCH with one split per phase, scene and dog camera side by side (the camera as large as it
   fits), the user's webcam in the rail, and an IDE-style log dock with every log line of the
   core, the sim host and the UART, filterable and searchable.

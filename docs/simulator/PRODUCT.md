@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Undecided. The web technology for `apps/dog-simulator` is an open decision (ADR 0001 leaves it to be done). The brain and sim host stay Python (uv workspace); the simulator is a separate web app with its own tooling.
+Decided in ADR 0003. The browser viewer (`apps/dog-simulator`) is plain three.js with JSDoc types (`// @ts-check`) and Vite; it only draws. Physics runs in MuJoCo in the Python sim host (`apps/sim-host`), which also emulates the Pico firmware. The brain and sim host stay Python (uv workspace).
 
 ## Users
 

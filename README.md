@@ -15,8 +15,6 @@ apps/
     dog-recorder/    dog_recorder    speech recognition (Vosk)
   sim-host/          dog_sim_host    runs on the laptop: MuJoCo robot, emulated Pico, viewer server
   dog-simulator/                     browser viewer for the simulator, three.js + JSDoc
-scenarios/           scenario files for the simulator and tests
-config/              settings per run mode
 ```
 
 The brain is `dog-core`, `dog-perception` and `dog-recorder` in `apps/robot`: the same code runs in the
