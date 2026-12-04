@@ -59,7 +59,8 @@ export class SimScene {
     this.follow = true;
 
     /** The dog's camera, posed from each frame. Looks along -z with y up, like MuJoCo's. */
-    this.eye = new THREE.PerspectiveCamera(48.8, 4 / 3, 0.02, 30);
+    // 41° vertical: Raspberry Pi Camera Module 3, same as the "eye" camera in dog.xml
+    this.eye = new THREE.PerspectiveCamera(41, 4 / 3, 0.02, 30);
 
     /** @type {THREE.Mesh[]} One mesh per MuJoCo geom, in scene order. */
     this.meshes = [];
