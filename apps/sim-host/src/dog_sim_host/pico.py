@@ -13,11 +13,15 @@ It speaks two protocols at once, because the core and the team's interface defin
 | `pose`         | `pose`: a key of `POSE_CODES`   | new: move the leg servos to that pose    |
 | `drive`        | `speed` m/s, `angle` degrees    | old: drive; expires after `DRIVE_TIMEOUT` |
 | `rotate`       | `degrees`, clockwise positive   | old: turn in place using the IMU heading |
-| `stop`         |                                 | stop driving and turning                 |
+| `stop`         |                                 | stop driving and turning (ramps down)    |
 | `head_tilt`    | `deg`, positive pitches down    | tilt the head servo to keep targets in view |
 | `auf` / `sitz` / `platz` / `vorderbeine_runter` | | move the leg servos to that posture |
 | `brav`         |                                 | wag the tail                             |
 | `signal_found` |                                 | shake the head                           |
+
+Wheel speeds never jump: like a motor driver with a ramp, each wheel's speed changes by
+at most `WHEEL_ACCEL`, so starting, stopping and turning are smooth. Only the
+emergency stop cuts the wheels at once.
 
 Sent back: `measurements` (new, raw sensor values, see `measurements`) every 20 ms and
 ``{"type": "odometry", "timestamp", "left_distance_m", "right_distance_m", "heading_deg"}``
@@ -53,6 +57,7 @@ POSE_CODES = {
 SONAR_RANGE = 4.0  # m; HC-SR04 class sensor, beyond it the Pico reports no distance
 SERVO_SPEED = 4.0  # rad/s; hobby servos move about 60 degrees in 0.15-0.25 s
 DRIVE_TIMEOUT = 0.5  # s; the dog stops if the core stops sending drive commands
+WHEEL_ACCEL = 0.8  # m/s^2 per wheel; 0 to DRIVE_SPEED (0.225 m/s) in about 0.3 s
 TURN_RATE = math.radians(90)  # rad/s for rotate
 TURN_TOLERANCE = 2.0  # degrees
 TRICK_SECONDS = 5.0  # how long brav and signal_found move tail or head
@@ -106,6 +111,8 @@ class PicoFirmware:
             None  # left, right m/s, time
         )
         self._turn_target: float | None = None  # clockwise heading in degrees
+        #: Ramped wheel surface speeds in m/s, left and right; follow `_motion`.
+        self._wheel_speed = [0.0, 0.0]
         self._wag_until = 0.0
         self._shake_until = 0.0
         self._time_offset = 0.0  # keeps odometry timestamps increasing across resets
@@ -174,13 +181,25 @@ class PicoFirmware:
         data.actuator("neck_tilt").ctrl = self._head_tilt
 
         speed, turn_cw = self._motion(now)
+        offset = turn_cw * self.track_width / 2
+        targets = (speed + offset, speed - offset)
+        if self.emergency_stop:
+            self._wheel_speed = [0.0, 0.0]  # the emergency stop does not ramp
+        else:
+            # Ramp each wheel towards its target, as a motor driver would.
+            ramp = WHEEL_ACCEL * self.world.model.opt.timestep
+            self._wheel_speed = [
+                current + max(-ramp, min(ramp, target - current))
+                for current, target in zip(self._wheel_speed, targets)
+            ]
         # H-bridge: coast while the legs move, so the wheels roll as the legs spread
         # (braked, the servos stall); otherwise hold the wheel speed, which brakes at 0.
-        coast = legs_moving and not (speed or turn_cw or self.emergency_stop)
+        rolling = any(self._wheel_speed) or speed or turn_cw
+        coast = legs_moving and not (rolling or self.emergency_stop)
         self._set_wheel_gain(0.0 if coast else self._wheel_gain)
-        offset = turn_cw * self.track_width / 2
-        data.actuator("wheel_left").ctrl = (speed + offset) / self.wheel_radius
-        data.actuator("wheel_right").ctrl = (speed - offset) / self.wheel_radius
+        left, right = self._wheel_speed
+        data.actuator("wheel_left").ctrl = left / self.wheel_radius
+        data.actuator("wheel_right").ctrl = right / self.wheel_radius
 
     def _set_wheel_gain(self, gain: float) -> None:
         """Velocity-control gain of both wheel motors; zero lets them coast."""

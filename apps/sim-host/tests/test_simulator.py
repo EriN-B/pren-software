@@ -41,6 +41,8 @@ def test_drive_moves_forward_and_odometry_agrees(robot):
     for _ in range(10):  # the core renews drive commands every 0.1 s
         pico.handle({"command": "drive", "speed": 0.1, "angle": 0})
         world.advance(0.1, pico.control)
+    pico.handle({"command": "stop"})
+    world.advance(0.5, pico.control)  # ramping down gains what ramping up lost
     travelled = dog(world)[0] - start_x
     odometry = pico.odometry()
     assert travelled == pytest.approx(0.1, abs=0.015)
@@ -386,6 +388,23 @@ def test_light_reads_back_what_was_set():
     world.set_light(brightness=7, elevation=-10, azimuth=0, ambient=-1)  # clamped
     assert world.light["brightness"] == 1 and world.light["ambient"] == 0
     assert world.light["elevation"] == 5.0
+
+
+def test_wheels_ramp_up_and_down_instead_of_jumping(robot):
+    # Regression: the wheels jumped to the target speed, so the dog lurched and nodded.
+    world, pico = robot
+    pico.handle({"command": "drive", "speed": 0.225, "angle": 0})
+    world.advance(0.1, pico.control)
+    assert pico._wheel_speed[0] == pytest.approx(0.08, abs=0.002)  # 0.8 m/s^2 x 0.1 s
+    for _ in range(5):
+        pico.handle({"command": "drive", "speed": 0.225, "angle": 0})
+        world.advance(0.1, pico.control)
+    assert pico._wheel_speed == pytest.approx([0.225, 0.225])
+    pico.handle({"command": "stop"})
+    world.advance(0.1, pico.control)
+    assert 0.1 < pico._wheel_speed[0] < 0.2  # still slowing down
+    world.advance(0.3, pico.control)
+    assert pico._wheel_speed == [0.0, 0.0]
 
 
 @pytest.mark.parametrize("yaw", [0, 45, 90])
