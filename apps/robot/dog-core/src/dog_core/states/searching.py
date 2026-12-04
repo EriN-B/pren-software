@@ -37,6 +37,10 @@ RECOVERY_CREEP_FRAMES = 15
 RECOVERY_REVERSE_SPEED = -0.075
 RECOVERY_CREEP_SPEED = 0.075
 
+# Steering follows the bone box through a low-pass filter, so detection noise does not
+# make the dog zigzag: each frame moves the angle this fraction towards the new target.
+STEER_SMOOTHING = 0.4
+
 # Arrival by the ultrasonic sensor at the front, near the floor. The camera alone misses
 # it: pushing the bone keeps it in frame. Once the camera has the bone (now, a few frames
 # ago, or it was already close) and the sonar reports it this close, drive straight on
@@ -141,6 +145,7 @@ def enter(machine: PrenMachine) -> None:
     recovery_plan: list[tuple[str, float, int]] = []
     recovery_index = 0
     recovery_phase_frames = 0
+    steer_deg = 0.0
     sonar_mm: int | None = None
     sonar_at = 0.0
     sonar = machine.shared.uart.subscribe("measurements")
@@ -296,9 +301,11 @@ def enter(machine: PrenMachine) -> None:
                                 recovery_index = (recovery_index + 1) % len(
                                     recovery_plan
                                 )
-                elif creep_started is None:
-                    machine.shared.logger.info("No bone visible; creeping forward")
-                    creep_started = time.monotonic()
+                else:
+                    if creep_started is None:
+                        machine.shared.logger.info("No bone visible; creeping forward")
+                        creep_started = time.monotonic()
+                    # Renew every frame: the Pico stops after its drive timeout.
                     machine.shared.uart.drive(RECOVERY_CREEP_SPEED, 0.0)
                 time.sleep(0.1)
                 continue
@@ -361,9 +368,10 @@ def enter(machine: PrenMachine) -> None:
             bone_close = close_now
             previous_center_y = center_y
 
-            angle = 0.0 if abs(error) <= 0.08 else max(-25.0, min(25.0, error * 22.0))
+            target = 0.0 if abs(error) <= 0.08 else max(-25.0, min(25.0, error * 22.0))
+            steer_deg += STEER_SMOOTHING * (target - steer_deg)
             speed = max(RECOVERY_CREEP_SPEED, DRIVE_SPEED * (1 - (x2 - x1) / width))
-            machine.shared.uart.drive(speed, angle)
+            machine.shared.uart.drive(speed, round(steer_deg, 1))
             time.sleep(0.1)
     except Exception:
         machine.shared.logger.exception("Search failed")
