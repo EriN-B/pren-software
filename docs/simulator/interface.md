@@ -44,6 +44,10 @@ the floor. It saw the bone at only one distance (0.5 m). The simulator models a 
 real sensor's cone of about 15° reaches the floor even sooner. The camera has to stay the main
 source, as the definition expects.
 
+Since 2026-12-11 the sensor sits in the chest again, about 131 mm up, but tilted 45° down:
+the beam meets the floor about 13 cm ahead (reading about 185 mm) and the bone reads 120 to
+150 mm, so the search stops on a reading of 160 mm or less.
+
 **How far does the dog tilt with the front legs down?** 12° nose down at the servo limit.
 The torso's lowest edge drops from 189 mm to 110 mm and the camera from 398 mm to 282 mm. The
 front servos hold 0.45 Nm (of 1.3 Nm).

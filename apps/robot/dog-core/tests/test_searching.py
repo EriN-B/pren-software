@@ -1,5 +1,6 @@
 """Exercise bone detection dropouts with recorded frames and a fake clock."""
 
+import math
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -202,7 +203,7 @@ def test_close_bone_detected_via_head_tilt_then_sonar_reports_found(clock):
     # Repeatedly low in frame drives head_tilt >= CLOSE_TILT_DEG; the sonar ends the search.
     low_bone = [80, 72, 120, 84]
     machine, _ = machine_for(
-        *([low_bone] * 8), None, None, None, sonar_mm=[*([300] * 8), 200, 100, 40]
+        *([low_bone] * 8), None, None, None, sonar_mm=[*([185] * 8), 185, 175, 130]
     )
 
     searching.enter(machine)
@@ -271,18 +272,18 @@ def test_steering_follows_the_bone_smoothly(clock):
     assert angles[-1] == pytest.approx(17.6, abs=2)
 
 
-def test_sonar_close_to_a_visible_bone_drives_five_cm_then_found(clock):
+def test_sonar_on_a_visible_bone_drives_on_then_found(clock):
     # Regression: pushing the bone kept it in frame, so search never reported found.
     machine, commands = machine_for(
-        *([BONE] * 10), sonar_mm=[300, 150, 80, 45, 40, 35, 30, 25, 20, 15]
+        *([BONE] * 10), sonar_mm=[185, 185, 180, 150, 140, 135, 130, 130, 130, 130]
     )
     machine.signal.side_effect = lambda: commands.append(("found", None))
 
     searching.enter(machine)
 
     assert machine.shared.camera.read.call_count == 4
-    # Triggered at 45 mm: drives the measured distance plus FINAL_APPROACH_M.
-    assert machine.position[0] >= 0.045 + searching.FINAL_APPROACH_M
+    # Triggered at 150 mm: drives its horizontal part plus FINAL_APPROACH_M.
+    assert machine.position[0] >= 0.15 * math.cos(math.radians(45)) + searching.FINAL_APPROACH_M
     assert commands[-2:] == [("stop", 4), ("found", None)]
     machine.signal.assert_called_once_with()
     machine.shared.logger.exception.assert_not_called()
@@ -290,7 +291,7 @@ def test_sonar_close_to_a_visible_bone_drives_five_cm_then_found(clock):
 
 def test_sonar_close_without_a_bone_in_view_is_not_found(clock):
     # A pylon or wall in front of the sonar must not end the search.
-    machine, _ = machine_for(None, None, None, None, sonar_mm=[40, 30, 20, 10])
+    machine, _ = machine_for(None, None, None, None, sonar_mm=[130, 120, 110, 100])
 
     searching.enter(machine)
 
@@ -298,7 +299,7 @@ def test_sonar_close_without_a_bone_in_view_is_not_found(clock):
 
 
 def test_far_sonar_reading_keeps_approaching(clock):
-    machine, _ = machine_for(*([BONE] * 4), sonar_mm=[900, 300, 100, 60])
+    machine, _ = machine_for(*([BONE] * 4), sonar_mm=[900, 300, 185, 175])
 
     searching.enter(machine)
 
@@ -308,9 +309,9 @@ def test_far_sonar_reading_keeps_approaching(clock):
 
 def test_sonar_finds_a_close_bone_the_camera_no_longer_sees(clock):
     # Right in front of the dog the bone is below the snout camera.
-    machine, _ = machine_for(*CLOSING_BONES, None, sonar_mm=[200, 120, 70, 40])
+    machine, _ = machine_for(*CLOSING_BONES, None, sonar_mm=[185, 175, 170, 130])
 
     searching.enter(machine)
 
     machine.signal.assert_called_once_with()
-    assert machine.position[0] >= 0.04 + searching.FINAL_APPROACH_M
+    assert machine.position[0] >= 0.13 * math.cos(math.radians(45)) + searching.FINAL_APPROACH_M

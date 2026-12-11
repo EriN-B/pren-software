@@ -49,6 +49,8 @@ FRONT = {
 NECK = (-194.21, 105.91)  # axle of the neck bracket (x, z)
 # Camera: in the snout, at the middle of its front face.
 SNOUT_FRONT = (-99.2, 137.9)  # x, z
+SONAR = (-170.0, 12.0)  # x, z: in the chest, on the front edge of the ledge under the chest plate
+SONAR_TILT_DEG = 45  # down from horizontal; dog-core SONAR_TILT_DEG must match
 WHEEL_RADIUS = 40.0
 # Rear omni wheels: the STL draws a plain wheel; contact is a ring of free rollers.
 ROLLERS = 24
@@ -169,12 +171,16 @@ def build() -> tuple[str, list[str], float]:
     meshes += [save("torso", part["torso", None], np.zeros(3))]
     meshes += [save("head", part["head", None], neck)]
     camera = to_dog(*SNOUT_FRONT) - neck + [0.001, 0, 0]
+    tilt = math.radians(SONAR_TILT_DEG)
+    sonar_axis = [math.cos(tilt), 0, -math.sin(tilt)]
     lines = [
         '      <geom name="torso" class="hull" mesh="torso" mass="2.0"/>',
         '      <site name="imu" pos="0 0 0" size="0.01"/>',
-        "      <!-- Ultrasonic sensor at the front end near the floor (concept), about 22 mm above it when standing, so",
-        "           it sees the 44 mm bone; looking forwards (a rangefinder measures along +z of its site). -->",
-        f'      <site name="sonar" pos="{fmt(to_dog(-168.4, -96.5))}" zaxis="1 0 0" size="0.008"/>',
+        "      <!-- Ultrasonic sensor in the chest, on the front edge of the ledge under the chest plate, about",
+        f"           13 cm above the floor when standing, tilted {SONAR_TILT_DEG} degrees down so its beam meets the floor",
+        "           about 13 cm ahead (reading about 185 mm); the 38-44 mm high bone reads 120-135 mm and stops the",
+        "           search (dog-core SONAR_TRIGGER_MM). A rangefinder measures along +z of its site. -->",
+        f'      <site name="sonar" pos="{fmt(to_dog(*SONAR))}" zaxis="{fmt(sonar_axis)}" size="0.008"/>',
         "",
         f'      <body name="head" pos="{fmt(neck)}">',
         '        <joint name="neck" type="hinge" axis="0 0 1" range="-0.8 0.8" damping="0.05"/>',

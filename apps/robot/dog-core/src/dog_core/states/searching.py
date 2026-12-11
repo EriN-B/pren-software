@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from queue import Empty, Queue
 from typing import TYPE_CHECKING
@@ -41,14 +42,17 @@ RECOVERY_CREEP_SPEED = 0.075
 # make the dog zigzag: each frame moves the angle this fraction towards the new target.
 STEER_SMOOTHING = 0.4
 
-# Arrival by the ultrasonic sensor at the front, near the floor. The camera alone misses
-# it: pushing the bone keeps it in frame. Once the camera has the bone (now, a few frames
-# ago, or it was already close) and the sonar reports it this close, drive straight on
-# (measured by odometry) the measured distance plus FINAL_APPROACH_M, so the front wheels
-# or motors touch it, then found. The sonar sits ahead of the wheels: in the simulator
-# contact came 30 mm (bone across) to 140 mm (bone lengthwise, between the wheels) after
-# a 50 mm reading, so about 200 mm in total covers every orientation with margin.
-SONAR_TRIGGER_MM = 50
+# Arrival by the ultrasonic sensor in the chest, about 13 cm up and tilted SONAR_TILT_DEG
+# down: on a bare floor it reads about 185 mm (the floor about 13 cm ahead), on the 38 to
+# 44 mm high bone 120 to 135 mm. The camera alone misses arrival: pushing the bone keeps
+# it in frame. Once the camera has the bone (now, a few frames ago, or it was already
+# close) and the sonar reads SONAR_TRIGGER_MM or less, drive straight on (measured by
+# odometry) the reading's horizontal part plus FINAL_APPROACH_M, so the front wheels or
+# motors touch the bone, then found. The sonar sits ahead of the wheels, as before at the
+# front near the floor, where contact came 30 mm (bone across) to 140 mm (bone
+# lengthwise, between the wheels) after the trigger.
+SONAR_TILT_DEG = 45
+SONAR_TRIGGER_MM = 160
 SONAR_MAX_AGE_SECONDS = 0.5
 FINAL_APPROACH_M = 0.15
 FINAL_APPROACH_SPEED = 0.075
@@ -215,7 +219,8 @@ def enter(machine: PrenMachine) -> None:
                 and sonar_mm is not None
                 and sonar_mm <= SONAR_TRIGGER_MM
             ):
-                target_m = sonar_mm / 1000 + FINAL_APPROACH_M
+                ahead_m = sonar_mm / 1000 * math.cos(math.radians(SONAR_TILT_DEG))
+                target_m = ahead_m + FINAL_APPROACH_M
                 machine.shared.logger.info(
                     "Sonar sees the bone at %d mm; driving %.0f mm on to touch it",
                     sonar_mm,

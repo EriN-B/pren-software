@@ -2,6 +2,16 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-11 · The ultrasonic sensor sits in the chest
+
+- The sonar moves from the front end near the floor (about 22 mm up) into the chest, on the
+  front edge of the ledge under the chest plate, about 131 mm up, tilted 45° down.
+- Learned: on a bare floor it reads about 185 mm, on the bone (38 to 44 mm high) 120 to
+  150 mm at every orientation. dog-core now stops the search at 160 mm or less
+  (`SONAR_TRIGGER_MM`, before 50) and drives the reading's horizontal part
+  (`cos 45°`) plus 15 cm on. Driving straight at the bone, trigger, final approach and the
+  push on the bone come out the same as with the sensor near the floor.
+
 ## 2026-12-04 · The person is a photo
 
 - The capsule person is gone. In its place stands a cut-out photo of a real person (1.80 m,

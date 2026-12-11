@@ -198,10 +198,8 @@ def test_measurement_packet_has_raw_sensor_values(robot):
     world, pico = robot
     packet = pico.measurements()
     assert packet["accel_m_s2"][2] == pytest.approx(9.81, abs=0.1)  # gravity included
-    assert packet["distance_mm"] is None  # nothing within 4 m straight ahead
-    world.place("person", dog(world)[0] + 1.0, 0.0)  # the photo straight ahead
-    world.advance(0.1, pico.control)
-    assert 760 < pico.measurements()["distance_mm"] < 860  # 1 m minus the nose
+    # The chest sonar looks 45 degrees down: on a bare floor it measures the floor.
+    assert 175 <= packet["distance_mm"] <= 195
     drive_wheels(world, pico, 100, 100, 0.5)
     packet = pico.measurements()
     assert packet["encoder_left"]["angle_deg"] > 0  # forwards counts up
@@ -408,13 +406,16 @@ def test_wheels_ramp_up_and_down_instead_of_jumping(robot):
 
 
 @pytest.mark.parametrize("yaw", [0, 45, 90])
-def test_sonar_near_the_floor_sees_the_bone(robot, yaw):
-    # The search stops on the sonar; the chest height of earlier models looked over the bone.
+def test_chest_sonar_tilted_down_tells_the_bone_from_the_floor(robot, yaw):
+    # The search stops on the sonar (dog-core SONAR_TRIGGER_MM = 160). From the chest it
+    # looks 45 degrees down: the bare floor reads about 185 mm, the bone clearly less.
     world, pico = robot
+    floor = pico.measurements()["distance_mm"]
+    assert 175 <= floor <= 195
     sonar_x = world.data.site("sonar").xpos[0]
-    for distance in (0.3, 0.1):
-        world.place("bone", sonar_x + distance + 0.04, dog(world)[1], yaw)
+    readings = []
+    for ahead in (0.09, 0.11, 0.13):  # where the beam meets the bone's top
+        world.place("bone", sonar_x + ahead, dog(world)[1], yaw)
         world.advance(0.05, pico.control)
-        measured = pico.measurements()["distance_mm"]
-        assert measured is not None
-        assert measured <= distance * 1000 + 50
+        readings.append(pico.measurements()["distance_mm"])
+    assert min(readings) <= 145
