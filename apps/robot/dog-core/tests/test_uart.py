@@ -5,6 +5,8 @@ import os
 import select
 import struct
 import termios
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -27,6 +29,44 @@ from dog_core.uart_protocol import COMMAND_FIELDS
 def command(**fields):
     """A complete command object of report 7.6: unset fields are null."""
     return {name: fields.get(name) for name in COMMAND_FIELDS}
+
+
+class MasterDrain:
+    """Read the pty master in the background so writes never block.
+
+    The macOS pty buffer is smaller than a few complete 7.6 command objects.
+    """
+
+    def __init__(self, master):
+        self._master = master
+        self._data = bytearray()
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self._stop.is_set():
+            if select.select([self._master], [], [], 0.01)[0]:
+                chunk = os.read(self._master, 4096)
+                with self._lock:
+                    self._data += chunk
+
+    def lines(self, count, timeout=1.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                data = bytes(self._data)
+            if data.count(b"\n") >= count or time.monotonic() > deadline:
+                return data.splitlines()
+            time.sleep(0.005)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
 
 
 @pytest.fixture
@@ -271,12 +311,11 @@ def test_invalid_movement_commands_send_nothing(serial_pair, method, arguments):
 
 def test_multiple_commands_preserve_message_boundaries(serial_pair):
     master, _, uart = serial_pair
-    with uart:
+    with uart, MasterDrain(master) as drain:
         uart.rotate(180)
         uart.drive(50)
         uart.stop()
-        assert select.select([master], [], [], 1)[0]
-        messages = os.read(master, 4096).splitlines()
+        messages = drain.lines(3)
         assert [json.loads(message) for message in messages] == [
             command(rotate=3.141593),
             command(drive={"speed": 50, "angle": 0.0}),
@@ -402,12 +441,10 @@ def test_states_send_commands_before_continuing(
     machine.go_to_perform_brav = lambda: perform_brav.enter(machine)
     machine.go_to_perform_hier = Mock()
 
+    drain = MasterDrain(master)
+
     def commands_received(*args):
-        data = b""
-        while data.count(b"\n") < len(expected):
-            assert select.select([master], [], [], 1)[0]
-            data += os.read(master, 4096)
-        messages = data.splitlines()
+        messages = drain.lines(len(expected))
         assert [json.loads(message) for message in messages] == [
             command(**{name: True}) for name in expected
         ]
@@ -420,6 +457,6 @@ def test_states_send_commands_before_continuing(
         "return": machine.return_back,
     }[continuation]
     callback.side_effect = commands_received
-    with uart:
+    with uart, drain:
         state.enter(machine)
     callback.assert_called_once()
