@@ -2,6 +2,21 @@
 
 One entry per iteration: what changed, what we learned, what is next. Newest first.
 
+## 2026-12-11 · UART protocol of the report, chapter 7.6
+
+- Pico emulator and core speak only the protocol of report chapter 7.6: complete JSON objects
+  with `null` for unset fields, cm/s, cm and rad. Commands `drive`, `rotate`, `stop`, `sitz`,
+  `platz`, `auf`, `vorderbeine_runter`, `brav`, `signal_found`, `head_tilt`; telemetry every 50 ms with
+  `encoder_odometry`, `heading_rad`, `ultrasonic_cm`, `search_button` (about 140 bytes).
+- Gone: `wheels`, `pose`, the 50 Hz `measurements` packet (with servo positions), the old
+  `{"command": ...}` format. `vorderbeine_runter` stays as an addition to 7.6; `brav` wags.
+- The core now uses cm/s for speeds inside too (`DRIVE_SPEED` 22.5); `JsonUartProtocol`
+  converts only angles (rad) and distances (cm). The search reads the sonar from
+  `ultrasonic_cm` in the telemetry.
+- Bandwidth: telemetry about 140 bytes at 20 Hz, at most 3 kB/s of 11.5 kB/s.
+- Still assumed: signs of the angles (clockwise and down positive, as before) and the
+  meaning of the steering angle.
+
 ## 2026-12-11 · The ultrasonic sensor sits in the chest
 
 - The sonar moves from the front end near the floor (about 22 mm up) into the chest, on the

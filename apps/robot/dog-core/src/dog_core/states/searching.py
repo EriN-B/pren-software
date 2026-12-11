@@ -35,8 +35,8 @@ RECOVERY_BACKUP_FRAMES = 10
 RECOVERY_TURN_DEG = 20.0
 RECOVERY_TURN_WAIT_FRAMES = 8
 RECOVERY_CREEP_FRAMES = 15
-RECOVERY_REVERSE_SPEED = -0.075
-RECOVERY_CREEP_SPEED = 0.075
+RECOVERY_REVERSE_SPEED = -7.5  # cm/s
+RECOVERY_CREEP_SPEED = 7.5  # cm/s
 
 # Steering follows the bone box through a low-pass filter, so detection noise does not
 # make the dog zigzag: each frame moves the angle this fraction towards the new target.
@@ -55,7 +55,7 @@ SONAR_TILT_DEG = 45
 SONAR_TRIGGER_MM = 160
 SONAR_MAX_AGE_SECONDS = 0.5
 FINAL_APPROACH_M = 0.15
-FINAL_APPROACH_SPEED = 0.075
+FINAL_APPROACH_SPEED = 7.5  # cm/s
 FINAL_APPROACH_TIMEOUT_SECONDS = 5.0
 
 
@@ -152,8 +152,10 @@ def enter(machine: PrenMachine) -> None:
     steer_deg = 0.0
     sonar_mm: int | None = None
     sonar_at = 0.0
-    sonar = machine.shared.uart.subscribe("measurements")
-    odometry = machine.shared.uart.subscribe("odometry")
+    # Two inboxes for the same telemetry (report 7.6): one read for the ultrasonic
+    # distance every frame, one for the encoders during the final approach.
+    sonar = machine.shared.uart.subscribe("telemetry")
+    odometry = machine.shared.uart.subscribe("telemetry")
 
     try:
         machine.shared.uart.head_tilt(0.0)
@@ -208,7 +210,8 @@ def enter(machine: PrenMachine) -> None:
 
             measurement = _drain(sonar)
             if measurement is not None:
-                sonar_mm = measurement.get("distance_mm")
+                sonar_cm = measurement.get("ultrasonic_cm")
+                sonar_mm = None if sonar_cm is None else round(sonar_cm * 10)
                 sonar_at = time.monotonic()
             sonar_fresh = time.monotonic() - sonar_at <= SONAR_MAX_AGE_SECONDS
             bone_recent = bool(boxes) or (
@@ -385,8 +388,8 @@ def enter(machine: PrenMachine) -> None:
     finally:
         machine.shared.uart.stop()
         machine.shared.uart.head_tilt(0.0)
-        machine.shared.uart.unsubscribe("measurements", sonar)
-        machine.shared.uart.unsubscribe("odometry", odometry)
+        machine.shared.uart.unsubscribe("telemetry", sonar)
+        machine.shared.uart.unsubscribe("telemetry", odometry)
 
     machine.signal()
 

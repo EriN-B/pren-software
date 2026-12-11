@@ -21,6 +21,12 @@ from dog_core.states import (
     sitz,
 )
 from dog_core.uart import Uart
+from dog_core.uart_protocol import COMMAND_FIELDS
+
+
+def command(**fields):
+    """A complete command object of report 7.6: unset fields are null."""
+    return {name: fields.get(name) for name in COMMAND_FIELDS}
 
 
 @pytest.fixture
@@ -201,25 +207,24 @@ def test_read_uses_one_deadline_for_all_fragments(serial_pair):
 @pytest.mark.parametrize(
     ("method", "arguments", "expected"),
     [
-        ("rotate", (180,), {"command": "rotate", "degrees": 180}),
-        ("rotate", (-90.5,), {"command": "rotate", "degrees": -90.5}),
-        ("rotate", (720,), {"command": "rotate", "degrees": 720}),
-        ("drive", (0.5, 15), {"command": "drive", "speed": 0.5, "angle": 15}),
-        ("drive", (-1,), {"command": "drive", "speed": -1, "angle": 0}),
-        ("drive", (1, -30), {"command": "drive", "speed": 1, "angle": -30}),
-        ("drive", (2.5, 10), {"command": "drive", "speed": 2.5, "angle": 10}),
-        ("drive", (-2.5,), {"command": "drive", "speed": -2.5, "angle": 0}),
-        ("drive", (0,), {"command": "drive", "speed": 0, "angle": 0}),
-        ("stop", (), {"command": "stop"}),
-        ("head_tilt", (30,), {"command": "head_tilt", "deg": 30}),
-        ("head_tilt", (0,), {"command": "head_tilt", "deg": 0}),
-        ("head_tilt", (-15.5,), {"command": "head_tilt", "deg": -15.5}),
-        ("sitz", (), {"command": "sitz"}),
-        ("platz", (), {"command": "platz"}),
-        ("auf", (), {"command": "auf"}),
-        ("vorderbeine_runter", (), {"command": "vorderbeine_runter"}),
-        ("brav", (), {"command": "brav"}),
-        ("signal_found", (), {"command": "signal_found"}),
+        ("rotate", (180,), command(rotate=3.141593)),
+        ("rotate", (-90.5,), command(rotate=-1.579523)),
+        ("rotate", (720,), command(rotate=12.566371)),
+        ("drive", (50, 15), command(drive={"speed": 50, "angle": 0.261799})),
+        ("drive", (-100,), command(drive={"speed": -100, "angle": 0.0})),
+        ("drive", (7.5, -30), command(drive={"speed": 7.5, "angle": -0.523599})),
+        ("drive", (22.5, 0), command(drive={"speed": 22.5, "angle": 0.0})),
+        ("drive", (0,), command(drive={"speed": 0, "angle": 0.0})),
+        ("stop", (), command(stop=True)),
+        ("head_tilt", (30,), command(head_tilt=0.523599)),
+        ("head_tilt", (0,), command(head_tilt=0.0)),
+        ("head_tilt", (-15.5,), command(head_tilt=-0.270526)),
+        ("sitz", (), command(sitz=True)),
+        ("platz", (), command(platz=True)),
+        ("auf", (), command(auf=True)),
+        ("vorderbeine_runter", (), command(vorderbeine_runter=True)),
+        ("brav", (), command(brav=True)),
+        ("signal_found", (), command(signal_found=True)),
     ],
 )
 def test_movement_commands_are_newline_delimited_json(
@@ -268,14 +273,14 @@ def test_multiple_commands_preserve_message_boundaries(serial_pair):
     master, _, uart = serial_pair
     with uart:
         uart.rotate(180)
-        uart.drive(0.5)
+        uart.drive(50)
         uart.stop()
         assert select.select([master], [], [], 1)[0]
         messages = os.read(master, 4096).splitlines()
         assert [json.loads(message) for message in messages] == [
-            {"command": "rotate", "degrees": 180},
-            {"command": "drive", "speed": 0.5, "angle": 0},
-            {"command": "stop"},
+            command(rotate=3.141593),
+            command(drive={"speed": 50, "angle": 0.0}),
+            command(stop=True),
         ]
 
 
@@ -404,7 +409,7 @@ def test_states_send_commands_before_continuing(
             data += os.read(master, 4096)
         messages = data.splitlines()
         assert [json.loads(message) for message in messages] == [
-            {"command": command} for command in expected
+            command(**{name: True}) for name in expected
         ]
 
     callback = {

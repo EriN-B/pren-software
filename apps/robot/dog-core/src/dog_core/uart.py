@@ -15,7 +15,7 @@ from typing import Self
 from dog_core.odometry import Odometry
 from dog_core.uart_protocol import JsonUartProtocol, UartProtocol
 
-DRIVE_SPEED = 0.225  # metres per second, 2.5 x 0.09
+DRIVE_SPEED = 22.5  # cm/s, 2.5 x 9 cm/s
 
 
 class Uart:
@@ -27,7 +27,8 @@ class Uart:
     Path recording stops automatically on close. Stop other I/O workers first.
 
     States use ``rotate()``, ``drive()`` and ``stop()``. The replaceable protocol
-    defines their byte representation; the default is JSON with newlines.
+    defines their byte representation; the default is the JSON protocol of the
+    report, chapter 7.6. Incoming telemetry is routed as type ``"telemetry"``.
     Calls queue requests without waiting for acknowledgement or movement
     completion. The byte transport is kept internal to this class.
     """
@@ -171,7 +172,8 @@ class Uart:
     def _dispatch_message(self, message: dict[str, object]) -> None:
         message_type = message["type"]
         records_path = (
-            message_type == "odometry"
+            message_type == "telemetry"
+            and message["heading_deg"] is not None
             and self._path is not None
             and self._odometry_error is None
         )
@@ -279,7 +281,7 @@ class Uart:
             self._write(self._protocol.encode_rotate(degrees))
 
     def drive(self, speed: float, angle: float = 0.0) -> None:
-        """Request driving at a speed in metres per second with a steering angle.
+        """Request driving at a speed in cm/s with a steering angle.
 
         Positive speed is forwards, negative is reverse, zero requests no
         driving. Angle is in degrees: zero is straight, positive
@@ -317,11 +319,11 @@ class Uart:
         self._write(self._protocol.encode_auf())
 
     def vorderbeine_runter(self) -> None:
-        """Queue the lower-front-legs command without waiting for completion."""
+        """Queue the lower-front-legs posture without waiting for completion."""
         self._write(self._protocol.encode_vorderbeine_runter())
 
     def brav(self) -> None:
-        """Queue the brav command without waiting for completion."""
+        """Queue the «Brav» sequence (wag) without waiting for completion."""
         self._write(self._protocol.encode_brav())
 
     def signal_found(self) -> None:

@@ -9,11 +9,12 @@
 /** @typedef {import("./protocol.js").Light} Light */
 
 /** Keys for driving by hand: forward speed in m/s and steering angle in degrees. */
+// Units of the UART protocol (report chapter 7.6): speed in cm/s, steering angle in rad.
 const DRIVE_KEYS = {
-  KeyW: { speed: 0.15 }, ArrowUp: { speed: 0.15 },
-  KeyS: { speed: -0.1 }, ArrowDown: { speed: -0.1 },
-  KeyA: { angle: -25 }, ArrowLeft: { angle: -25 }, // negative = counter-clockwise
-  KeyD: { angle: 25 }, ArrowRight: { angle: 25 },
+  KeyW: { speed: 15 }, ArrowUp: { speed: 15 },
+  KeyS: { speed: -10 }, ArrowDown: { speed: -10 },
+  KeyA: { angle: -0.436332 }, ArrowLeft: { angle: -0.436332 }, // -25°, counter-clockwise
+  KeyD: { angle: 0.436332 }, ArrowRight: { angle: 0.436332 },
 };
 /** @type {Record<string, Light>} The light buttons; "default" is the scene file's light. */
 const LIGHT_PRESETS = {
@@ -62,14 +63,15 @@ export class Panel {
         );
       });
     };
+    // Pico messages are command objects of report 7.6; the sim host fills in the nulls.
     onClick("#pico, #posture", "data-command", (command) =>
-      this.send({ type: "pico", message: { command } }),
+      this.send({ type: "pico", message: { [command]: true } }),
     );
     onClick("#voice", "data-word", (word) =>
       this.send({ type: "voice", word: /** @type {"hier"|"sitz"|"platz"|"auf"|"such"|"brav"} */ (word) }),
     );
     onClick("#pico", "data-rotate", (degrees) =>
-      this.send({ type: "pico", message: { command: "rotate", degrees: Number(degrees) } }),
+      this.send({ type: "pico", message: { rotate: (Number(degrees) * Math.PI) / 180 } }),
     );
     onClick(".rail", "data-place", (object) =>
       startPlacing(/** @type {"bone"|"person"} */ (object)),
@@ -98,7 +100,7 @@ export class Panel {
     });
     window.addEventListener("keyup", (event) => {
       if (!this.keys.delete(event.code) || this.keys.size) return;
-      this.send({ type: "pico", message: { command: "stop" } });
+      this.send({ type: "pico", message: { stop: true } });
     });
     window.addEventListener("blur", () => this.keys.clear());
     setInterval(() => {
@@ -111,8 +113,8 @@ export class Panel {
         angle += "angle" in key ? key.angle : 0;
       }
       // Steering needs some speed, so turning alone creeps forward.
-      if (speed === 0 && angle !== 0) speed = 0.05;
-      this.send({ type: "pico", message: { command: "drive", speed, angle } });
+      if (speed === 0 && angle !== 0) speed = 5;
+      this.send({ type: "pico", message: { drive: { speed, angle } } });
     }, DRIVE_INTERVAL_MS);
   }
 
@@ -195,9 +197,9 @@ export class Panel {
     const pull = (/** @type {string} */ end) =>
       springs.filter((s) => s.name.includes(end)).map((s) => s.force.toFixed(1)).join(" / ");
     const rows = [
-      ["Encoder left", `${sensors.left_distance_m.toFixed(3)} m`],
-      ["Encoder right", `${sensors.right_distance_m.toFixed(3)} m`],
-      ["IMU heading", `${sensors.heading_deg.toFixed(1)}° cw`],
+      ["Encoder left", `${sensors.left_distance_cm.toFixed(1)} cm`],
+      ["Encoder right", `${sensors.right_distance_cm.toFixed(1)} cm`],
+      ["IMU heading", `${sensors.heading_rad.toFixed(3)} rad cw`],
       ["Ultrasonic", sensors.sonar_m < 0 ? "nothing" : `${sensors.sonar_m.toFixed(2)} m`],
       ["IMU accel z", `${sensors.accel_z.toFixed(2)} m/s²`],
       ["True position", `${sensors.x.toFixed(2)}, ${sensors.y.toFixed(2)} m`],

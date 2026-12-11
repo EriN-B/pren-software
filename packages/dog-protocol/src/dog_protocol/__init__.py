@@ -121,7 +121,7 @@ class PicoMessage(TypedDict):
     """Send a UART command straight to the Pico, as the core would."""
 
     type: Literal["pico"]
-    message: dict  # e.g. {"command": "drive", "speed": 0.1, "angle": 0}
+    message: dict  # a command object of report 7.6, e.g. {"stop": true}
 
 
 class EmergencyStopMessage(TypedDict):

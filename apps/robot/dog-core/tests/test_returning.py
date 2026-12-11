@@ -87,7 +87,7 @@ class Robot:
                     -60 * elapsed, min(60 * elapsed, self.turn_target - self.yaw)
                 )
             else:
-                distance = self.speed * elapsed
+                distance = self.speed / 100 * elapsed  # cm/s -> m
                 turn = self.angle * 2 * elapsed
         self.sample(distance, turn, elapsed)
 

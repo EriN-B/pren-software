@@ -7,93 +7,78 @@ the core expects.
 
 ## Wire format
 
-One JSON object per line, ASCII, 115200 baud 8N1, matching `JsonUartProtocol` in
-`apps/robot/dog-core/src/dog_core/uart_protocol.py`.
+The emulator speaks exactly the UART protocol of the PREN report, chapter 7.6 «Schnittstellen»
+(`pren-docs`, `docs/deliveries/milestone_3/chapters/loesungskonzept.typ`), including the
+posture `vorderbeine_runter`. The core encodes it in
+`JsonUartProtocol` (`apps/robot/dog-core/src/dog_core/uart_protocol.py`).
 
-The emulator speaks **two protocols on the same port**:
+- 115200 baud 8N1, one compact JSON object per line, ASCII.
+- Both directions always send the **complete object**; fields that are not set are `null`.
+- Units: speeds in cm/s, distances in cm, angles in rad.
 
-- **new**: the [interface definition](interface.md) of 2026-11-13. Raw data up, commands down;
-  the Pico interprets nothing. Message and field names are the simulator's proposal.
-- **old**: what the core speaks today. Kept until the core moves over.
+A message with an unknown field or a wrong type is logged and ignored; it never stops the
+simulator. Missing fields count as `null`, so the viewer may send only the field it sets.
 
-A message with a missing or wrong field is logged and ignored; it never stops the simulator.
-
-### Pi 4 → Pico, new
-
-| Message | Effect |
-| --- | --- |
-| `{"command":"wheels","left_mm_s":100,"right_mm_s":100}` | target speed per wheel, forwards positive; send about every 50 ms, **expires after 0.5 s** |
-| `{"command":"pose","pose":"VORDERBEINE_RUNTER"}` | move the leg servos to a pose: `STEHEN`, `SITZ`, `PLATZ`, `VORDERBEINE_RUNTER` |
-
-Turning is the Pi's job: different wheel speeds, checked against the gyro.
-
-### Pico → Pi 4, new, every 20 ms
+### Pi 4 → Pico: commands
 
 ```json
-{"type":"measurements","timestamp":19.008,"distance_mm":706,
- "accel_m_s2":[-2.01,0.0,9.6],"gyro_deg_s":[0.0,0.0,0.0],
- "encoder_left":{"rpm":46.2,"angle_deg":554.3},"encoder_right":{"rpm":46.2,"angle_deg":554.3},
- "servos_deg":{"hip_front_left":43.0,"hip_front_right":43.0,"hip_rear_left":0.0,"hip_rear_right":0.0,"neck":0.0,"neck_tilt":0.0,"tail":0.0},
- "emergency_stop":false}
+{"drive":{"speed":22.5,"angle":0.0},"rotate":null,"stop":null,"sitz":null,"platz":null,"auf":null,"vorderbeine_runter":null,"brav":null,"signal_found":null,"head_tilt":null}
 ```
 
-(one line on the wire)
+| Field | Example | Effect |
+| --- | --- | --- |
+| `drive` | `{"speed": 3, "angle": 0}` | drive at `speed` cm/s with steering `angle` rad; **expires after 0.5 s** unless renewed |
+| `rotate` | `1.570796` | turn in place by the angle (rad) using the IMU heading, then stop |
+| `stop` | `true` | stop driving and turning |
+| `sitz`, `platz`, `auf`, `vorderbeine_runter` | `true` | move the leg servos to that [posture](robot-model.md#postures) |
+| `brav` | `true` | wag the tail for 5 s (the core lowers the front legs before, see `perform_brav`) |
+| `signal_found` | `true` | shake the head for 5 s |
+| `head_tilt` | `0.523599` | absolute head tilt (rad), limited to ±π/4 |
+
+Signs, not yet fixed in 7.6, follow the core: positive `rotate` and `angle` turn **clockwise**
+(right), positive `head_tilt` pitches the head **down**.
+
+### Pico → Pi 4: telemetry, every 50 ms (20 Hz), also at rest
+
+```json
+{"encoder_odometry":{"left_distance_cm":15.98,"right_distance_cm":15.98},"heading_rad":0.0123,"ultrasonic_cm":18.5,"search_button":false}
+```
 
 | Field | Meaning |
 | --- | --- |
-| `timestamp` | seconds, strictly increasing |
-| `distance_mm` | ultrasonic distance; `null` when nothing is within 4 m |
-| `accel_m_s2` | acceleration including gravity (about 9.81 up at rest), torso axes: x forwards, y left, z up |
-| `gyro_deg_s` | rotation rate about the same axes |
-| `encoder_*` | wheel speed in rpm and running angle in degrees, forwards positive; distance = angle in rad × 40 mm (wheel radius) |
-| `servos_deg` | **last commanded** angle per servo; hobby servos do not report their real position |
-| `emergency_stop` | Not-Aus pressed; the Pico stops the wheels by itself |
+| `encoder_odometry.left_distance_cm`, `…right_distance_cm` | signed total travel of the left and right wheel since start (cm), forwards positive |
+| `heading_rad` | IMU yaw, **clockwise**, 0 to 2π |
+| `ultrasonic_cm` | last ultrasonic distance (cm); `null` when nothing is within 4 m |
+| `search_button` | debounced state of the button; the simulated robot has none, always `false` |
 
-!!! warning "Does not fit on the wire yet"
-    One packet is about 350 bytes. At 50 Hz that is 17.5 kB/s, but 115200 baud carries only
-    11.5 kB/s. The real link needs a higher baud rate (the Pi and the Pico manage 921600),
-    a binary format or shorter keys, or a lower rate. The simulator's virtual port has no
-    such limit, so it will not catch this.
+About 140 bytes per message (up to about 150 with large or negative distances). At 20 Hz
+that is at most 3 kB/s of the 11.5 kB/s that 115200 baud 8N1 carries (10 bits per byte), in
+each direction. A command object is about 170 bytes; the core renews `drive` every 0.1 s,
+so commands stay under 2 kB/s.
 
-### Pi 4 → Pico, old
+The message carries no time; the core stamps it on arrival. The core stops trusting its home
+tracking if no telemetry arrives for 1 s. Inside the core the message is routed as type
+`"telemetry"` with `left_distance_m`, `right_distance_m`, `heading_deg`, `ultrasonic_cm` and
+`search_button`. Speeds stay in cm/s throughout the core, as on the wire.
 
-| Message | Effect |
-| --- | --- |
-| `{"command":"drive","speed":0.1,"angle":0}` | drive at `speed` m/s with steering `angle` degrees; **expires after 0.5 s** unless renewed |
-| `{"command":"rotate","degrees":90}` | turn in place by that much, clockwise positive, using the IMU heading |
-| `{"command":"stop"}` | stop driving and turning |
-| `{"command":"head_tilt","deg":20}` | tilt the head pitch servo (`deg`, positive pitches down; clamped to actuator range) |
-| `{"command":"auf"}`, `"sitz"`, `"platz"`, `"vorderbeine_runter"` | move the leg servos to that [posture](robot-model.md#postures) |
-| `{"command":"brav"}` | wag the tail for 2 s |
-| `{"command":"signal_found"}` | shake the head for 2 s |
-
-### Pico → Pi 4, old, every 50 ms
-
-```json
-{"type":"odometry","timestamp":12.35,"left_distance_m":0.412,"right_distance_m":0.398,"heading_deg":17.2}
-```
-
-- `timestamp`: seconds, strictly increasing (also across a simulator reset)
-- `*_distance_m`: total wheel travel since start, forwards positive
-- `heading_deg`: IMU yaw, **clockwise**, 0–360
-
-The core stops trusting its home tracking if no odometry arrives for 1 s.
+Not in 7.6 and therefore not sent: emergency stop state, IMU raw values, servo positions.
 
 ## Behaviour the firmware team should check
 
 | Topic | What the emulator does | Status |
 | --- | --- | --- |
 | Meaning of `angle` | steering angle of a bicycle with the wheel-to-caster wheelbase: turn rate = speed · tan(angle) / wheelbase | **assumption, to agree** |
+| Signs of `rotate`, `angle`, `heading_rad`, `head_tilt` | clockwise / down positive, as the core uses them | **assumption, 7.6 leaves them open** |
 | Turn speed for `rotate` | 90°/s, slowing over the last degrees, done within 2° | assumption |
-| Drive timeout | 0.5 s, then stop | proposal |
+| Drive timeout | 0.5 s, then stop | as in 7.6 |
 | Servo speed | 4 rad/s (MG946R class) | from datasheet class |
 | H-bridge when idle | **brake** (hold speed 0); **coast** while the leg servos move | needed, see finding 3 in the robot model |
-| Emergency stop | wheels braked, motion commands ignored until released | matches the "Not-Aus" input |
+| Emergency stop | wheels braked, motion commands ignored until released | matches the "Not-Aus" input; not reported over UART (open point in 7.6) |
 
 ## Talking to it by hand
 
 With the simulator running, any serial tool can play the core:
 
 ```bash
-python3 -c "import os; f=os.open('/tmp/pren-uart-pi', os.O_RDWR); os.write(f, b'{\"command\":\"pose\",\"pose\":\"SITZ\"}\n')"
+python3 -c "import os; f=os.open('/tmp/pren-uart-pi', os.O_RDWR); os.write(f, b'{\"sitz\":true}\n')"
 ```

@@ -1,6 +1,7 @@
 """Receive real fragmented/coalesced serial input without robot hardware."""
 
 import json
+import math
 import os
 import select
 import struct
@@ -13,19 +14,41 @@ from dog_core.uart import Uart
 from dog_core.uart_protocol import JsonUartProtocol
 
 
-def message(timestamp, left, right=None, heading=0):
+def message(left, right=None, heading=0, ultrasonic_cm=None):
+    """Pico telemetry of report 7.6; distances in metres and heading in degrees."""
     return (
         json.dumps(
             {
-                "type": "odometry",
-                "timestamp": timestamp,
-                "left_distance_m": left,
-                "right_distance_m": left if right is None else right,
-                "heading_deg": heading,
+                "encoder_odometry": {
+                    "left_distance_cm": left * 100,
+                    "right_distance_cm": (left if right is None else right) * 100,
+                },
+                "heading_rad": None if heading is None else math.radians(heading),
+                "ultrasonic_cm": ultrasonic_cm,
+                "search_button": False,
             }
         )
         + "\n"
     ).encode()
+
+
+def command(**fields):
+    """A complete command object of report 7.6: unset fields are null."""
+    return {
+        name: fields.get(name)
+        for name in (
+            "drive",
+            "rotate",
+            "stop",
+            "sitz",
+            "platz",
+            "auf",
+            "vorderbeine_runter",
+            "brav",
+            "signal_found",
+            "head_tilt",
+        )
+    }
 
 
 @pytest.fixture
@@ -54,7 +77,7 @@ def test_require_odometry_needs_active_recording_and_fresh_baseline(connection):
     uart.start_path_recording(path)
     with pytest.raises(RuntimeError, match="odometry"):
         uart.require_odometry()
-    os.write(master, message(0, 0))
+    os.write(master, message(0))
     assert path.wait_until_initialized(1)
     uart.require_odometry()
     assert not select.select([master], [], [], 0)[0]
@@ -64,30 +87,28 @@ def test_sensor_data_updates_path_without_any_state_or_camera_loop(connection):
     master, uart, path = connection
     uart.start_path_recording(path)
     with pytest.raises(RuntimeError, match="odometry"):
-        uart.drive(0.1)
-    os.write(master, message(10, 100, heading=270))
+        uart.drive(10)
+    os.write(master, message(100, heading=270))
     assert path.wait_until_initialized(1)
     assert path.pose == path.home
-    os.write(master, message(11, 101, heading=270))
+    os.write(master, message(101, heading=270))
     wait_for(lambda: path.pose.x > 0)
     assert path.pose.x == pytest.approx(1)
     assert path.pose.y == pytest.approx(0)
-    uart.drive(0.1)
+    uart.drive(10)
     assert select.select([master], [], [], 1)[0]
-    assert json.loads(os.read(master, 4096)) == {
-        "command": "drive",
-        "speed": 0.1,
-        "angle": 0,
-    }
+    assert json.loads(os.read(master, 4096)) == command(
+        drive={"speed": 10, "angle": 0.0}
+    )
 
 
 def test_fragments_and_multiple_messages_are_not_lost(connection):
     master, uart, path = connection
     uart.start_path_recording(path)
-    baseline = message(0, 50)
+    baseline = message(50)
     os.write(master, baseline[:10])
     assert not path.wait_until_initialized(0.02)
-    os.write(master, baseline[10:] + message(1, 51) + message(2, 52))
+    os.write(master, baseline[10:] + message(51) + message(52))
     wait_for(lambda: path.pose.x == 2)
     assert path.home.x == path.home.y == 0
 
@@ -98,12 +119,13 @@ def test_bad_odometry_does_not_corrupt_path_or_discard_other_messages(connection
     uart.start_path_recording(path)
     os.write(
         master,
-        b'garbage\n[]\n{"type":"status"}\n{"type":"odometry"}\n'
-        + message(10, 100)
-        + message(9, 999, heading=90)
-        + message(11, 101)
-        + message(12, float("nan"))
-        + message(13, 102),
+        b'garbage\n[]\n{"type":"status"}\n{"encoder_odometry":{}}\n'
+        + message(100)
+        + message(999, heading=None)  # no IMU heading: not recorded
+        + message(101)
+        + b'{"encoder_odometry":{"left_distance_cm":NaN,"right_distance_cm":0},'
+        + b'"heading_rad":0,"ultrasonic_cm":null,"search_button":false}\n'
+        + message(102),
     )
     wait_for(lambda: path.pose.x == 2)
     assert path.pose.y == 0
@@ -120,9 +142,9 @@ def test_no_baseline_refuses_rotation_and_timeout_requests_stop():
             with pytest.raises(RuntimeError, match="odometry"):
                 uart.rotate(180)
             assert select.select([master], [], [], 1)[0]
-            assert json.loads(os.read(master, 4096)) == {"command": "stop"}
+            assert json.loads(os.read(master, 4096)) == command(stop=True)
             with pytest.raises(RuntimeError, match="tracking is lost"):
-                uart.drive(0.1)
+                uart.drive(10)
             assert not path.initialized
     finally:
         os.close(master)
@@ -136,21 +158,21 @@ def test_telemetry_loss_after_moving_stops_and_latches_fault():
             path = Odometry()
             statuses = uart.subscribe("status")
             uart.start_path_recording(path)
-            os.write(master, message(0, 0))
+            os.write(master, message(0))
             assert path.wait_until_initialized(1)
-            uart.drive(0.1)
+            uart.drive(10)
             assert select.select([master], [], [], 1)[0]
-            assert json.loads(os.read(master, 4096))["command"] == "drive"
+            assert json.loads(os.read(master, 4096))["drive"] is not None
             assert select.select([master], [], [], 1)[0]
-            assert json.loads(os.read(master, 4096))["command"] == "stop"
+            assert json.loads(os.read(master, 4096))["stop"] is True
             with pytest.raises(RuntimeError):
                 uart.rotate(180)
             with pytest.raises(RuntimeError):
                 uart.require_odometry()
             # A late message cannot silently resume tracking after a gap.
-            os.write(master, message(1, 1))
+            os.write(master, message(1))
             with pytest.raises(RuntimeError):
-                uart.drive(0.1)
+                uart.drive(10)
             assert path.pose == path.home
             os.write(master, b'{"type":"status","battery":80}\n')
             assert statuses.get(timeout=1) == {"type": "status", "battery": 80}
@@ -171,12 +193,12 @@ def test_close_stops_receiver_before_closing_port(connection):
 def test_reopening_port_does_not_allow_unrecorded_movement(connection):
     master, uart, path = connection
     uart.start_path_recording(path)
-    os.write(master, message(0, 0))
+    os.write(master, message(0))
     assert path.wait_until_initialized(1)
     uart.close()
     uart.open()
     with pytest.raises(RuntimeError, match="odometry"):
-        uart.drive(0.1)
+        uart.drive(10)
 
 
 def test_cannot_start_a_second_reader_or_replace_home_while_recording(connection):
@@ -201,13 +223,13 @@ def test_interleaved_messages_route_to_subscribers_and_discard_unhandled_types(
     statuses = uart.subscribe("status")
     uart.start_path_recording(path)
     stream = (
-        message(0, 0)
+        message(0)
         + b'{"type":"status","battery":90}\n'
         + b'{"type":"ack","id":7}\n'
-        + message(1, 1)
+        + message(1)
         + b'{"type":"future_sensor","reading":42}\n'
         + b'{"type":"status","battery":89}\n'
-        + message(2, 2)
+        + message(2)
     )
     os.write(master, stream[:11])
     os.write(master, stream[11:])
@@ -241,14 +263,21 @@ def test_subscribers_receive_independent_copies_without_competing_for_messages(
         first.get_nowait()
 
 
-def test_odometry_is_available_to_other_consumers_while_path_records(connection):
+def test_telemetry_is_available_to_other_consumers_while_path_records(connection):
     master, uart, path = connection
-    measurements = uart.subscribe("odometry")
+    telemetry = uart.subscribe("telemetry")
     uart.start_path_recording(path)
-    os.write(master, message(0, 0) + message(1, 1))
-    assert measurements.get(timeout=1)["timestamp"] == 0
-    assert measurements.get(timeout=1)["timestamp"] == 1
-    wait_for(lambda: path.pose.x == 1)
+    os.write(master, message(0) + message(1, heading=90, ultrasonic_cm=18.5))
+    first = telemetry.get(timeout=1)
+    assert first["left_distance_m"] == 0
+    assert first["ultrasonic_cm"] is None
+    second = telemetry.get(timeout=1)
+    assert second["right_distance_m"] == 1
+    assert second["heading_deg"] == pytest.approx(90)
+    assert second["ultrasonic_cm"] == 18.5
+    assert second["search_button"] is False
+    assert second["timestamp"] > first["timestamp"]
+    wait_for(lambda: path.initialized)
 
 
 def test_slow_consumer_does_not_block_odometry_or_lose_messages(connection):
@@ -259,7 +288,7 @@ def test_slow_consumer_does_not_block_odometry_or_lose_messages(connection):
         (json.dumps({"type": "status", "sequence": i}) + "\n").encode()
         for i in range(100)
     )
-    os.write(master, message(0, 0) + statuses_data + message(1, 1))
+    os.write(master, message(0) + statuses_data + message(1))
     wait_for(lambda: path.pose.x == 1)
     assert [statuses.get(timeout=1)["sequence"] for _ in range(100)] == list(range(100))
 
@@ -269,7 +298,7 @@ def test_raw_reads_cannot_steal_bytes_from_the_message_receiver(connection):
     uart.start_path_recording(path)
     with pytest.raises(RuntimeError, match="use subscribe"):
         uart._read(1)
-    os.write(master, message(0, 0) + message(1, 1))
+    os.write(master, message(0) + message(1))
     wait_for(lambda: path.pose.x == 1)
 
 
@@ -305,7 +334,7 @@ def test_binary_framing_and_decoding_can_replace_json(connection):
         def decode_message(self, data):
             timestamp, left, right, heading = struct.unpack("<dddd", data)
             return {
-                "type": "odometry",
+                "type": "telemetry",
                 "timestamp": timestamp,
                 "left_distance_m": left,
                 "right_distance_m": right,

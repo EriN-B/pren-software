@@ -15,7 +15,7 @@ TURN_THRESHOLD = 30.0  # turn in place above this heading error
 TURN_TIMEOUT = 5.0  # seconds
 PROGRESS_TIMEOUT = 8.0  # seconds without approaching home
 MAX_SPEED = DRIVE_SPEED
-MIN_SPEED = 0.075
+MIN_SPEED = 7.5  # cm/s
 CONTROL_INTERVAL = 0.10
 # Reverse this far from the bone before turning home. In the simulator the turn cleared a
 # bone pushed by the search after 0.27 m in every orientation; 0.30 m leaves some margin.
@@ -153,7 +153,7 @@ def drive_to(
             turn_target = desired_heading
             turn_started = now
         else:
-            speed = max(MIN_SPEED, min(MAX_SPEED, distance * 2))
+            speed = max(MIN_SPEED, min(MAX_SPEED, distance * 200))  # m -> cm/s
             angle = max(-TURN_THRESHOLD, min(TURN_THRESHOLD, heading_error))
             machine.shared.uart.drive(speed, angle)
         time.sleep(CONTROL_INTERVAL)

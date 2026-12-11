@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import os
 import threading
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from dog_sim_host.app import Simulator
 from dog_sim_host.core_adapters import GESTURE_THREAD, SimCamera, project
 from dog_sim_host.core_runner import CoreRunner
 from dog_sim_host.log_buffer import LogBuffer
-from dog_sim_host.pico import PicoFirmware
+from dog_sim_host.pico import COMMANDS, PicoFirmware
 from dog_sim_host.uart_link import PtyLink
 from dog_sim_host.world import DETECTABLE, World
 
@@ -29,6 +30,13 @@ def dog(world):
     return world.data.body("dog").xpos
 
 
+def drive(world, pico, speed_cm_s, angle_rad, seconds):
+    """Send the report-7.6 drive command every 0.1 s, as the core renews it."""
+    for _ in range(round(seconds / 0.1)):
+        pico.handle({"drive": {"speed": speed_cm_s, "angle": angle_rad}})
+        world.advance(0.1, pico.control)
+
+
 def test_stands_level(robot):
     world, _ = robot
     assert dog(world)[2] == pytest.approx(0.159, abs=0.01)  # CAD auf pose, 80 mm wheels
@@ -38,21 +46,19 @@ def test_stands_level(robot):
 def test_drive_moves_forward_and_odometry_agrees(robot):
     world, pico = robot
     start_x = dog(world)[0]
-    for _ in range(10):  # the core renews drive commands every 0.1 s
-        pico.handle({"command": "drive", "speed": 0.1, "angle": 0})
-        world.advance(0.1, pico.control)
-    pico.handle({"command": "stop"})
+    drive(world, pico, 10, 0, 1.0)  # 10 cm/s for 1 s
+    pico.handle({"stop": True})
     world.advance(0.5, pico.control)  # ramping down gains what ramping up lost
     travelled = dog(world)[0] - start_x
-    odometry = pico.odometry()
+    encoders = pico.telemetry()["encoder_odometry"]
     assert travelled == pytest.approx(0.1, abs=0.015)
-    assert odometry["left_distance_m"] == pytest.approx(travelled, abs=0.01)
-    assert odometry["right_distance_m"] == pytest.approx(travelled, abs=0.01)
+    assert encoders["left_distance_cm"] == pytest.approx(travelled * 100, abs=1)
+    assert encoders["right_distance_cm"] == pytest.approx(travelled * 100, abs=1)
 
 
 def test_drive_expires_without_renewal(robot):
     world, pico = robot
-    pico.handle({"command": "drive", "speed": 0.1, "angle": 0})
+    pico.handle({"drive": {"speed": 10, "angle": 0}})
     world.advance(1.0, pico.control)
     x = dog(world)[0]
     world.advance(1.0, pico.control)
@@ -61,9 +67,7 @@ def test_drive_expires_without_renewal(robot):
 
 def test_positive_steering_turns_clockwise(robot):
     world, pico = robot
-    for _ in range(20):
-        pico.handle({"command": "drive", "speed": 0.1, "angle": 20})
-        world.advance(0.1, pico.control)
+    drive(world, pico, 10, math.radians(20), 2.0)
     heading = world.heading_cw()
     assert 5 < heading < 90
 
@@ -76,7 +80,7 @@ def axle_centre(world):
 def test_rotate_turns_in_place_clockwise(robot):
     world, pico = robot
     start = axle_centre(world).copy()
-    pico.handle({"command": "rotate", "degrees": 90})
+    pico.handle({"rotate": math.pi / 2})
     world.advance(3.0, pico.control)
     assert world.heading_cw() == pytest.approx(90, abs=4)
     # It pivots around the driven axle, so the torso swings but the axle stays.
@@ -90,7 +94,7 @@ def pitch_up(world):
 
 def test_sitz_lowers_the_rear_and_loads_the_hips(robot):
     world, pico = robot
-    pico.handle({"command": "sitz"})
+    pico.handle({"sitz": True})
     world.advance(2.0, pico.control)
     assert pitch_up(world) > 0.1  # nose up, rear down
     rear_hip = world.data.actuator("hip_rear_left").force[0]
@@ -99,23 +103,33 @@ def test_sitz_lowers_the_rear_and_loads_the_hips(robot):
 
 def test_vorderbeine_runter_tilts_nose_down_and_still_drives(robot):
     world, pico = robot
-    pico.handle({"command": "vorderbeine_runter"})
+    pico.handle({"vorderbeine_runter": True})
     world.advance(2.5, pico.control)
     assert pitch_up(world) < -0.15  # nose down, about 12 degrees
     x = dog(world)[0]
-    for _ in range(20):  # the bone approach: slowly forwards
-        pico.handle({"command": "drive", "speed": 0.05, "angle": 0})
-        world.advance(0.1, pico.control)
+    drive(world, pico, 5, 0, 2.0)  # the bone approach: slowly forwards
     assert dog(world)[0] - x == pytest.approx(0.1, abs=0.03)
+
+
+def test_brav_wags_the_tail_and_keeps_the_posture(robot):
+    world, pico = robot
+    pico.handle({"brav": True})
+    world.advance(0.5, pico.control)
+    assert pico.status["posture"] == "auf"
+    tail = [world.data.actuator("tail").ctrl[0]]
+    for _ in range(5):
+        world.advance(0.03, pico.control)
+        tail.append(world.data.actuator("tail").ctrl[0])
+    assert max(tail) - min(tail) > 0.1
 
 
 @pytest.mark.parametrize("posture", ["sitz", "platz", "vorderbeine_runter"])
 def test_stands_back_up_level(robot, posture):
     # Regression: earlier legs stayed down, tipped over, or snapped into the crossed pose.
     world, pico = robot
-    pico.handle({"command": posture})
+    pico.handle({posture: True})
     world.advance(2.5, pico.control)
-    pico.handle({"command": "auf"})
+    pico.handle({"auf": True})
     world.advance(3.0, pico.control)
     assert dog(world)[2] == pytest.approx(0.159, abs=0.01)  # CAD auf pose, 80 mm wheels
     assert abs(pitch_up(world)) < 0.05
@@ -123,7 +137,7 @@ def test_stands_back_up_level(robot, posture):
 
 def test_platz_lowers_the_body_on_closed_leg_linkages(robot):
     world, pico = robot
-    pico.handle({"command": "platz"})
+    pico.handle({"platz": True})
     world.advance(2.5, pico.control)
     assert dog(world)[2] < 0.12  # standing 0.159 in the CAD auf pose
     for leg in ("front_left", "front_right", "rear_left", "rear_right"):
@@ -135,43 +149,33 @@ def test_platz_lowers_the_body_on_closed_leg_linkages(robot):
         assert max(abs(gap)) < 0.001
 
 
-def drive_wheels(world, pico, left, right, seconds):
-    """Send the interface definition's wheel command at 20 Hz, like the core would."""
-    for _ in range(round(seconds / 0.05)):
-        pico.handle({"command": "wheels", "left_mm_s": left, "right_mm_s": right})
-        world.advance(0.05, pico.control)
-
-
-def test_wheel_speeds_drive_straight_turn_clockwise_and_expire(robot):
-    world, pico = robot
-    drive_wheels(world, pico, 100, 100, 1.0)
-    assert dog(world)[0] == pytest.approx(0.1, abs=0.015)
-    drive_wheels(world, pico, 60, -60, 1.0)  # left faster than right: turn right
-    assert 10 < world.heading_cw() < 60
-    world.advance(0.6, pico.control)  # no more commands: the Pico stops after 0.5 s
-    x = dog(world)[0]
-    world.advance(1.0, pico.control)
-    assert dog(world)[0] == pytest.approx(x, abs=0.005)
-
-
 def test_rear_omni_wheels_roll_along_and_slip_sideways(robot):
     world, pico = robot
-    drive_wheels(world, pico, 100, 100, 1.0)
-    # 100 mm/s on 40 mm wheels is 2.5 rad/s; the rear wheels are pulled along, a little
+    drive(world, pico, 10, 0, 1.0)
+    # 10 cm/s on 40 mm wheels is 2.5 rad/s; the rear wheels are pulled along, a little
     # unevenly because the rollers bump over the gaps between them.
     for side in ("left", "right"):
         assert 1.0 < world.data.joint(f"omni_rear_{side}").qvel[0] < 3.5
-    drive_wheels(world, pico, 60, -60, 1.0)  # turning on the spot drags them sideways
+    pico.handle({"rotate": math.radians(35)})  # turning on the spot drags them sideways
+    world.advance(1.5, pico.control)
     assert 10 < world.heading_cw() < 60
 
 
-def test_pose_codes_move_the_legs(robot):
-    world, pico = robot
-    pico.handle({"command": "pose", "pose": "VORDERBEINE_RUNTER"})
-    world.advance(2.5, pico.control)
-    assert pitch_up(world) < -0.15
+def test_full_command_object_with_nulls_and_bad_fields(robot):
+    _, pico = robot
+    full = dict.fromkeys(COMMANDS)  # every field null
+    pico.handle({**full, "sitz": True})
+    assert pico.status["posture"] == "sitz"
+    pico.handle(full)  # nothing set: nothing changes
+    assert pico.status["posture"] == "sitz"
     with pytest.raises(KeyError):
-        pico.handle({"command": "pose", "pose": "SALTO"})
+        pico.handle({"command": "stop"})  # the old protocol
+    with pytest.raises(KeyError):
+        pico.handle({"pose": "SITZ"})
+    with pytest.raises(TypeError):
+        pico.handle({"stop": "yes"})
+    with pytest.raises(ValueError):
+        pico.handle({"rotate": float("nan")})
 
 
 def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
@@ -179,64 +183,65 @@ def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
     head_pitch_z = lambda: world.data.body("head").xmat.reshape(3, 3)[2, 0]
     neutral_z = head_pitch_z()
 
-    pico.handle({"command": "head_tilt", "deg": 35})
+    tilt = lambda: math.degrees(world.data.actuator("neck_tilt").ctrl[0])
+
+    pico.handle({"head_tilt": math.radians(35)})
     world.advance(1.0, pico.control)
-    # Positive degrees pitch the head down, so the head's forward axis points lower.
+    # Positive angles pitch the head down, so the head's forward axis points lower.
     assert head_pitch_z() < neutral_z - 0.35
-    assert pico.measurements()["servos_deg"]["neck_tilt"] == pytest.approx(35.0, abs=0.5)
+    assert tilt() == pytest.approx(35.0, abs=0.5)
 
-    pico.handle({"command": "head_tilt", "deg": 120})  # clamped to model ctrlrange
+    pico.handle({"head_tilt": 2.0})  # clamped to ±π/4 (report 7.6)
     world.advance(1.0, pico.control)
-    assert pico.measurements()["servos_deg"]["neck_tilt"] < 50.0
+    assert tilt() == pytest.approx(45.0, abs=0.5)
 
-    pico.handle({"command": "head_tilt", "deg": 0})
+    pico.handle({"head_tilt": 0})
     world.advance(1.0, pico.control)
     assert head_pitch_z() == pytest.approx(neutral_z, abs=0.05)
 
 
-def test_measurement_packet_has_raw_sensor_values(robot):
+def test_telemetry_is_the_report_7_6_object(robot):
     world, pico = robot
-    packet = pico.measurements()
-    assert packet["accel_m_s2"][2] == pytest.approx(9.81, abs=0.1)  # gravity included
+    packet = pico.telemetry()
+    assert set(packet) == {
+        "encoder_odometry",
+        "heading_rad",
+        "ultrasonic_cm",
+        "search_button",
+    }
+    assert set(packet["encoder_odometry"]) == {"left_distance_cm", "right_distance_cm"}
+    assert packet["search_button"] is False
+    assert 0 <= packet["heading_rad"] < math.tau
     # The chest sonar looks 45 degrees down: on a bare floor it measures the floor.
-    assert 175 <= packet["distance_mm"] <= 195
-    drive_wheels(world, pico, 100, 100, 0.5)
-    packet = pico.measurements()
-    assert packet["encoder_left"]["angle_deg"] > 0  # forwards counts up
-    assert packet["encoder_left"]["rpm"] == pytest.approx(
-        23.9, abs=2.5
-    )  # 100 mm/s, r 40 mm
-    pico.handle({"command": "pose", "pose": "SITZ"})
-    world.advance(1.0, pico.control)
-    servos = pico.measurements()["servos_deg"]
-    assert servos["hip_rear_left"] == pytest.approx(
-        40.1, abs=0.1
-    )  # last command, 0.7 rad
-    assert servos["hip_front_left"] == 0
+    assert 17.5 <= packet["ultrasonic_cm"] <= 19.5
+    # Report 7.6: about 130 bytes, 20 Hz fit the 115200 Baud line easily.
+    assert len(json.dumps(packet, separators=(",", ":"))) + 1 <= 150
+    drive(world, pico, 10, 0, 0.5)
+    assert pico.telemetry()["encoder_odometry"]["left_distance_cm"] > 0  # forwards
 
 
 def test_emergency_stop_holds_the_wheels(robot):
     world, pico = robot
     pico.emergency_stop = True
-    pico.handle({"command": "drive", "speed": 0.1, "angle": 0})
+    pico.handle({"drive": {"speed": 10, "angle": 0}})
     x = dog(world)[0]
     world.advance(0.4, pico.control)
     assert dog(world)[0] == pytest.approx(x, abs=0.003)
 
 
-def test_reset_keeps_odometry_timestamps_increasing(robot):
-    _, pico = robot
-    before = pico.odometry()["timestamp"]
+def test_reset_restarts_the_encoders(robot):
+    world, pico = robot
+    drive(world, pico, 10, 0, 0.5)
     pico.reset_with_world()
-    assert pico.odometry()["timestamp"] >= before
+    assert pico.telemetry()["encoder_odometry"]["left_distance_cm"] == 0
 
 
 def test_uart_link_round_trip():
     link = PtyLink(link=None)
     core_end = os.open(link.port, os.O_RDWR | os.O_NOCTTY)
     try:
-        os.write(core_end, b'{"command":"stop"}\nnot json\n{"command":"sitz"}\n')
-        assert link.read_messages() == [{"command": "stop"}, {"command": "sitz"}]
+        os.write(core_end, b'{"stop":true}\nnot json\n{"sitz":true}\n')
+        assert link.read_messages() == [{"stop": True}, {"sitz": True}]
         link.send({"type": "odometry", "timestamp": 1.0})
         assert json.loads(os.read(core_end, 4096)) == {
             "type": "odometry",
@@ -344,11 +349,11 @@ def test_log_buffer_collects_core_uart_and_sim_lines():
         core = logging.getLogger("state_machine")
         core.setLevel(logging.INFO)  # as dog_core.states.startup does
         core.info("Currently in state: %s", "searching")
-        logging.getLogger("dog_sim_host.uart").info('{"command":"stop"}')
+        logging.getLogger("dog_sim_host.uart").info('{"stop":true}')
         logging.getLogger("dog_sim_host").warning("Pico ignores bad message")
         seen = [(e["source"], e["level"], e["message"]) for e in buffer.since(0)]
         assert ("core", "INFO", "Currently in state: searching") in seen
-        assert ("uart", "INFO", '{"command":"stop"}') in seen
+        assert ("uart", "INFO", '{"stop":true}') in seen
         assert ("sim", "WARNING", "Pico ignores bad message") in seen
         last = buffer.last_seq
         core.info("later")
@@ -391,14 +396,14 @@ def test_light_reads_back_what_was_set():
 def test_wheels_ramp_up_and_down_instead_of_jumping(robot):
     # Regression: the wheels jumped to the target speed, so the dog lurched and nodded.
     world, pico = robot
-    pico.handle({"command": "drive", "speed": 0.225, "angle": 0})
+    pico.handle({"drive": {"speed": 22.5, "angle": 0}})
     world.advance(0.1, pico.control)
     assert pico._wheel_speed[0] == pytest.approx(0.08, abs=0.002)  # 0.8 m/s^2 x 0.1 s
     for _ in range(5):
-        pico.handle({"command": "drive", "speed": 0.225, "angle": 0})
+        pico.handle({"drive": {"speed": 22.5, "angle": 0}})
         world.advance(0.1, pico.control)
     assert pico._wheel_speed == pytest.approx([0.225, 0.225])
-    pico.handle({"command": "stop"})
+    pico.handle({"stop": True})
     world.advance(0.1, pico.control)
     assert 0.1 < pico._wheel_speed[0] < 0.2  # still slowing down
     world.advance(0.3, pico.control)
@@ -410,12 +415,12 @@ def test_chest_sonar_tilted_down_tells_the_bone_from_the_floor(robot, yaw):
     # The search stops on the sonar (dog-core SONAR_TRIGGER_MM = 160). From the chest it
     # looks 45 degrees down: the bare floor reads about 185 mm, the bone clearly less.
     world, pico = robot
-    floor = pico.measurements()["distance_mm"]
+    floor = pico.telemetry()["ultrasonic_cm"] * 10
     assert 175 <= floor <= 195
     sonar_x = world.data.site("sonar").xpos[0]
     readings = []
     for ahead in (0.09, 0.11, 0.13):  # where the beam meets the bone's top
         world.place("bone", sonar_x + ahead, dog(world)[1], yaw)
         world.advance(0.05, pico.control)
-        readings.append(pico.measurements()["distance_mm"])
+        readings.append(pico.telemetry()["ultrasonic_cm"] * 10)
     assert min(readings) <= 145

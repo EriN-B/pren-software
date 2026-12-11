@@ -21,7 +21,7 @@ SLOW_BOTTOM_FRACTION = 0.50
 CLOSE_BOTTOM_FRACTION = 0.70
 # Consecutive close frames before stopping, so one bad frame does not end Hier.
 CLOSE_FRAMES = 2
-SLOW_SPEED = 0.075
+SLOW_SPEED = 7.5  # cm/s
 STEER_GAIN_DEG = 22.0
 MAX_STEER_DEG = 25.0
 # Keep the last drive command through brief detection dropouts.

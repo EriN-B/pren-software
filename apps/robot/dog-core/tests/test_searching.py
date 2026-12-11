@@ -30,7 +30,8 @@ def machine_for(*boxes, sonar_mm=None):
     """Fake machine; sonar_mm gives the ultrasonic distance per frame (None: no packet)."""
     commands = []
     frame_number = [0]
-    inboxes: dict[str, Queue] = {}
+    inboxes: list[Queue] = []
+    last_sonar_cm: list[float | None] = [None]
     position = [0.0]
     sonar = iter(sonar_mm or [])
     frame = SimpleNamespace(shape=(100, 200, 3))
@@ -44,20 +45,26 @@ def machine_for(*boxes, sonar_mm=None):
         except StopIteration:
             return False, None
         distance = next(sonar, None)
-        if distance is not None and "measurements" in inboxes:
-            inboxes["measurements"].put({"type": "measurements", "distance_mm": distance})
+        if distance is not None:
+            last_sonar_cm[0] = distance / 10
+            publish()
         return True, frame
 
     def drive(speed, angle):
         commands.append(("drive", frame_number[0]))
         # Odometry follows every drive command as if it ran for 50 ms.
-        position[0] += speed * 0.05
-        if "odometry" in inboxes:
-            inboxes["odometry"].put(
+        position[0] += speed / 100 * 0.05  # cm/s for 50 ms, in m
+        publish()
+
+    def publish():
+        # Every telemetry message (report 7.6) carries encoders and ultrasonic.
+        for inbox in inboxes:
+            inbox.put(
                 {
-                    "type": "odometry",
+                    "type": "telemetry",
                     "left_distance_m": position[0],
                     "right_distance_m": position[0],
+                    "ultrasonic_cm": last_sonar_cm[0],
                 }
             )
 
@@ -79,9 +86,12 @@ def machine_for(*boxes, sonar_mm=None):
         ),
         signal=Mock(),
     )
-    machine.shared.uart.subscribe.side_effect = lambda kind: inboxes.setdefault(
-        kind, Queue()
-    )
+    def subscribe(kind):
+        assert kind == "telemetry"
+        inboxes.append(Queue())
+        return inboxes[-1]
+
+    machine.shared.uart.subscribe.side_effect = subscribe
     machine.shared.uart.drive.side_effect = drive
     machine.position = position
     machine.shared.uart.stop.side_effect = lambda: commands.append(

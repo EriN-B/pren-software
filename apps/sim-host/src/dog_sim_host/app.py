@@ -4,7 +4,7 @@ One asyncio loop does everything, in this order, every few milliseconds:
 
 1. read UART commands from the virtual serial port and hand them to the Pico emulator
 2. step the physics until simulation time catches up with the wall clock
-3. send measurements (every 20 ms) and odometry (every 50 ms) back over UART
+3. send telemetry (every 50 ms, report chapter 7.6) back over UART
 4. with the core: render the dog's camera for it 30 times a second
 5. send a frame to every connected browser about 30 times a second, and with the core
    its camera image 15 times a second
@@ -37,8 +37,7 @@ from dog_sim_host.world import DETECTABLE, SCENE_PATH, World
 log = logging.getLogger("dog_sim_host")
 uart_log = logging.getLogger("dog_sim_host.uart")
 
-ODOMETRY_PERIOD = 0.05  # s, 20 Hz like the Pico (old protocol)
-MEASUREMENT_PERIOD = 0.02  # s, 50 Hz as proposed by the interface definition
+TELEMETRY_PERIOD = 0.05  # s, 20 Hz like the Pico (report chapter 7.6)
 FRAME_PERIOD = 1 / 30  # s, to the browser
 # Images to the browser, as binary messages: one byte for which image, then a JPEG.
 IMAGE_PERIOD = 1 / 15  # s, the dog's camera as the core gets it
@@ -103,7 +102,7 @@ class Simulator:
 
     async def _simulate(self) -> None:
         start = time.monotonic() - self.world.time
-        next_odometry = next_measurement = next_frame = next_camera = next_image = 0.0
+        next_telemetry = next_frame = next_camera = next_image = 0.0
         next_webcam = 0.0
         logs_sent = self.logs.last_seq
         while True:
@@ -120,17 +119,14 @@ class Simulator:
                 behind = MAX_CATCH_UP
             self.world.advance(behind, self.pico.control)
             now = self.world.time
-            if now < next_odometry - 1:  # the world was reset
-                next_odometry = next_measurement = next_frame = next_camera = 0.0
+            if now < next_telemetry - 1:  # the world was reset
+                next_telemetry = next_frame = next_camera = 0.0
                 next_image = 0.0
                 start = time.monotonic()
-            if now >= next_odometry:
-                self.uart.send(self.pico.odometry())
+            if now >= next_telemetry:
+                self.uart.send(self.pico.telemetry())
                 # Keep the rate: schedule from the due time, not from when we got here.
-                next_odometry = max(next_odometry + ODOMETRY_PERIOD, now)
-            if now >= next_measurement:
-                self.uart.send(self.pico.measurements())
-                next_measurement = max(next_measurement + MEASUREMENT_PERIOD, now)
+                next_telemetry = max(next_telemetry + TELEMETRY_PERIOD, now)
             if self.core and now >= next_camera:
                 self.core.camera.rendered = self.render_camera()
                 next_camera = max(next_camera + 1 / FRAME_RATE, now)
@@ -299,7 +295,8 @@ class Simulator:
                     "limit": float(actuator.forcerange[1]),
                 }
             )
-        odometry = self.pico.odometry()
+        telemetry = self.pico.telemetry()
+        encoders = telemetry["encoder_odometry"]
         snapshot = self.world.snapshot
         detections = {}
         for label, names in DETECTABLE.items():
@@ -313,9 +310,9 @@ class Simulator:
             "camera": _pose(data.cam("eye").xpos, data.cam("eye").xmat),
             "joints": joints,
             "sensors": {
-                "left_distance_m": round(odometry["left_distance_m"], 4),
-                "right_distance_m": round(odometry["right_distance_m"], 4),
-                "heading_deg": round(odometry["heading_deg"], 2),
+                "left_distance_cm": encoders["left_distance_cm"],
+                "right_distance_cm": encoders["right_distance_cm"],
+                "heading_rad": telemetry["heading_rad"],
                 "sonar_m": round(float(self.world.sensor("sonar")[0]), 3),
                 "accel_z": round(float(self.world.sensor("imu_accel")[2]), 2),
                 "x": round(float(data.body("dog").xpos[0]), 3),
