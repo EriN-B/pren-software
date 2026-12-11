@@ -22,9 +22,11 @@ CONTROL_INTERVAL = 0.10
 BACKUP_DISTANCE = 0.30  # metres
 
 
-# The search starts and the return passes between the two inner cones, which stand on
-# the 1.5 m interaction circle behind the start (the search sector lies behind the dog).
-GAP_DISTANCE = 1.5  # metres behind home
+# The two inner cones stand on the 1.5 m interaction circle behind the start (the search
+# sector lies behind the dog). The search starts, and the return passes, a point on the
+# centre line in front of them, inside the circle: from there the camera still sees both
+# cones and the sector between them, and the dog is clear of the cones.
+SEARCH_POINT_DISTANCE = 0.75  # metres behind home, 0.75 m in front of the cones
 # On return, first reach the centre line this far behind the gap, so the dog drives
 # straight through it instead of passing a cone at an angle.
 GAP_APPROACH_DISTANCE = 2.0  # metres behind home
@@ -88,7 +90,7 @@ def gap_waypoints(home, pose) -> list[tuple[float, float]]:
     behind = -((pose.x - home.x) * math.cos(heading) + (pose.y - home.y) * math.sin(heading))
     if behind <= GAP_SKIP_DISTANCE:
         return []
-    waypoints = [gap_point(home, GAP_DISTANCE)]
+    waypoints = [gap_point(home, SEARCH_POINT_DISTANCE)]
     if behind > GAP_APPROACH_DISTANCE:
         waypoints.insert(0, gap_point(home, GAP_APPROACH_DISTANCE))
     return waypoints

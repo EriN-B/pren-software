@@ -159,12 +159,13 @@ def enter(machine: PrenMachine) -> None:
         machine.shared.uart.head_tilt(0.0)
         path = getattr(machine.shared, "odometry", None)
         if path is not None and path.initialized:
-            # Turn 180 degrees and drive between the two inner cones before searching,
-            # so the dog never drives over them.
+            # Turn 180 degrees and drive to the search point in front of the two inner
+            # cones, on the centre line, so the camera sees them and the sector between.
             home = path.home
-            gap = returning.gap_point(home, returning.GAP_DISTANCE)
+            gap = returning.gap_point(home, returning.SEARCH_POINT_DISTANCE)
             machine.shared.logger.info(
-                "Turning 180 degrees and driving to the cone gap at x=%.2f, y=%.2f", *gap
+                "Turning 180 degrees and driving to the search point at x=%.2f, y=%.2f",
+                *gap,
             )
             returning.drive_to(
                 machine,

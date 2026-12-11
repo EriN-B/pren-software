@@ -349,7 +349,7 @@ def test_search_turns_and_drives_to_the_cone_gap_first(monkeypatch):
     searching.enter(robot.machine)
 
     pose = robot.path.pose
-    assert math.hypot(pose.x + returning.GAP_DISTANCE, pose.y) <= (
+    assert math.hypot(pose.x + returning.SEARCH_POINT_DISTANCE, pose.y) <= (
         returning.WAYPOINT_TOLERANCE + 0.02
     )
     assert abs((pose.heading + 360) % 360 - 180) <= returning.HEADING_TOLERANCE
