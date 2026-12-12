@@ -8,7 +8,7 @@ Pico emulator and the core both speak **exactly that protocol**, see the
 
 It replaces two earlier variants:
 
-- the team's [interface definition of 2026-11-13](../reference/PREN1%20-%202026-11-13%20Schnittstellendefinition.pdf)
+- the team's interface definition of 2026-11-13 (PDF, removed from the repository; superseded by 7.6)
   (raw data up: `wheels` in mm/s, `pose` codes, a 50 Hz `measurements` packet with IMU, encoder
   angles and servo positions). That packet did not fit on the wire (about 350 bytes at 50 Hz is
   17.5 kB/s, the link carries 11.5 kB/s). 7.6 keeps no part of it.
