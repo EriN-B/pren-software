@@ -6,6 +6,9 @@ dependencies = [
     "dog-core",
     "dog-perception",
     "dog-recorder",
+    # direct deps so the CPU index below applies (ultralytics pulls them in)
+    "torch",
+    "torchvision",
 ]
 
 [tool.uv]
@@ -22,3 +25,11 @@ members = [
 dog-core = { workspace = true }
 dog-perception = { workspace = true }
 dog-recorder = { workspace = true }
+# CPU builds: the Pi has no NVIDIA GPU, and the CUDA builds pull gigabytes of nvidia-* packages.
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
