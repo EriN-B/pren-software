@@ -1,23 +1,26 @@
 # Interface definition vs. simulator
 
-The UART protocol between Pi 4 and Pico 2 is defined in the PREN report, chapter 7.6
-«Schnittstellen» (`pren-docs`, branch `docs/milestone-3`,
-`docs/deliveries/milestone_3/chapters/loesungskonzept.typ`). Since 2026-12-11 the simulator's
-Pico emulator and the core both speak **exactly that protocol**, see the
+The UART protocol between Pi 4 and Pico 2 is the binary protocol agreed with electronics on
+2026-12-18, documented in the PREN report, chapter «Schnittstellen» (`pren-docs`, branch
+`docs/final-report`, `docs/deliveries/final_report/chapters/loesungskonzept.typ`). The
+simulator's Pico emulator and the core both speak **exactly that protocol**, see the
 [Pico emulator wire format](pico-emulator.md#wire-format).
 
-It replaces two earlier variants:
+It replaces three earlier variants:
 
-- the team's interface definition of 2026-11-13 (PDF, removed from the repository; superseded by 7.6)
+- the JSON protocol of the report, milestone 3, chapter 7.6 (one JSON object per line, cm/s
+  and rad, `drive` with a steering angle, `rotate` regulated by the Pico's IMU). The viewer's
+  control rail still sends these commands to the emulator for driving by hand.
+- the team's interface definition of 2026-11-13 (PDF, removed from the repository)
   (raw data up: `wheels` in mm/s, `pose` codes, a 50 Hz `measurements` packet with IMU, encoder
   angles and servo positions). That packet did not fit on the wire (about 350 bytes at 50 Hz is
-  17.5 kB/s, the link carries 11.5 kB/s). 7.6 keeps no part of it.
+  17.5 kB/s, the link carries 11.5 kB/s).
 - the core's old protocol (`{"command": ...}` with m/s and degrees, `odometry` with
-  `left_distance_m` and `heading_deg`). Of it only the posture `vorderbeine_runter` stays, as
-  an addition to 7.6.
+  `left_distance_m` and `heading_deg`).
 
-Still open in 7.6 (and assumed in the simulator): the signs of the angles, the meaning of the
-steering angle, the emergency stop in the telemetry, and `heading_rad` without the IMU.
+The binary protocol carries no IMU heading: the core derives the heading from the two wheel
+distances. In the simulator a turn in place measured by the encoders ends up about 10 to 15 %
+short of the true turn, because the wheels scrub. The real robot will show its own error.
 
 ## Open questions, tried in the simulator
 

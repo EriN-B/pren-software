@@ -7,78 +7,71 @@ the core expects.
 
 ## Wire format
 
-The emulator speaks exactly the UART protocol of the PREN report, chapter 7.6 «Schnittstellen»
-(`pren-docs`, `docs/deliveries/milestone_3/chapters/loesungskonzept.typ`), including the
-posture `vorderbeine_runter`. The core encodes it in
-`JsonUartProtocol` (`apps/robot/dog-core/src/dog_core/uart_protocol.py`).
+The emulator speaks the binary UART protocol agreed with electronics, as documented in the
+report, chapter «Schnittstellen» (`pren-docs`, `docs/deliveries/final_report/chapters/loesungskonzept.typ`).
+The core encodes it in `apps/robot/dog-core/src/dog_core/uart_protocol.py`, the emulator in its
+copy `apps/sim-host/src/dog_sim_host/uart_frames.py`; both test suites check the same example frames.
 
-- 115200 baud 8N1, one compact JSON object per line, ASCII.
-- Both directions always send the **complete object**; fields that are not set are `null`.
-- Units: speeds in cm/s, distances in cm, angles in rad.
+- 115200 baud 8N1. Every frame is `0xA5 | type | struct | CRC-8`, little endian, packed.
+- Type `0x01` is a command (Pi 4 → Pico), `0x81` telemetry (Pico → Pi 4).
+- CRC-8 with polynomial `0x07`, start `0x00`, over type and struct. On a bad CRC or an unknown
+  type the reader drops one byte and looks for the next `0xA5`.
 
-A message with an unknown field or a wrong type is logged and ignored; it never stops the
-simulator. Missing fields count as `null`, so the viewer may send only the field it sets.
+### Pi 4 → Pico: commands, every 50 ms, the complete state each time
 
-### Pi 4 → Pico: commands
-
-```json
-{"drive":{"speed":22.5,"angle":0.0},"rotate":null,"stop":null,"sitz":null,"platz":null,"auf":null,"vorderbeine_runter":null,"brav":null,"signal_found":null,"head_tilt":null}
-```
-
-| Field | Example | Effect |
+| Field | Type | Effect |
 | --- | --- | --- |
-| `drive` | `{"speed": 3, "angle": 0}` | drive at `speed` cm/s with steering `angle` rad; **expires after 0.5 s** unless renewed |
-| `rotate` | `1.570796` | turn in place by the angle (rad) using the IMU heading, then stop |
-| `stop` | `true` | stop driving and turning |
-| `sitz`, `platz`, `auf`, `vorderbeine_runter` | `true` | move the leg servos to that [posture](robot-model.md#postures) |
-| `brav` | `true` | wag the tail for 5 s (the core lowers the front legs before, see `perform_brav`) |
-| `signal_found` | `true` | shake the head for 5 s |
-| `head_tilt` | `0.523599` | absolute head tilt (rad), limited to ±π/4 |
+| `speed_left`, `speed_right` | `int16` | wheel speed in 0.1 rpm, forwards positive; both 0 stops |
+| `head_tilt` | `int8` | head tilt in 0.5° from neutral, positive **down**, −40° to +50° |
+| `flags` | `uint8` | bit 0 `legs_front`, bit 1 `legs_back` (00 auf, 01 sitz, 10 vorderbeine_runter, 11 platz), bit 2 `brav`, bit 3 `signal_found` |
+| `seq` | `uint8` | transaction number, +1 with every frame, sent back as `ack_seq` |
 
-Signs, not yet fixed in 7.6, follow the core: positive `rotate` and `angle` turn **clockwise**
-(right), positive `head_tilt` pitches the head **down**.
+`brav` and `signal_found` start when their bit goes from 0 to 1; the core keeps the bit set for
+4 frames. Without a valid frame for 0.5 s the emulator stops the wheels (watchdog).
+
+The Pico only regulates two wheel speeds. The core turns speed and steering angle into them
+(bicycle model with the wheel-to-caster wheelbase) and turns in place itself, by wheel speeds
+against each other until the encoders report the new heading (`dog_core.uart.Uart.rotate`).
 
 ### Pico → Pi 4: telemetry, every 50 ms (20 Hz), also at rest
 
-```json
-{"encoder_odometry":{"left_distance_cm":15.98,"right_distance_cm":15.98},"heading_rad":0.0123,"ultrasonic_cm":18.5,"search_button":false}
-```
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `dist_left`, `dist_right` | `int16` | signed total travel of the wheel since start (mm), forwards positive; wraps at ±32.7 m |
+| `ultrasonic` | `uint16` | last ultrasonic distance (mm); `0xFFFF` when nothing is within 4 m |
+| `ack_seq` | `uint8` | `seq` of the last command received |
+| `search_button` | `uint8` | 1 = search button pressed (debounced), 0 = not pressed; the simulated robot has no button, always 0 |
 
-| Field | Meaning |
-| --- | --- |
-| `encoder_odometry.left_distance_cm`, `…right_distance_cm` | signed total travel of the left and right wheel since start (cm), forwards positive |
-| `heading_rad` | IMU yaw, **clockwise**, 0 to 2π |
-| `ultrasonic_cm` | last ultrasonic distance (cm); `null` when nothing is within 4 m |
-| `search_button` | debounced state of the button; the simulated robot has none, always `false` |
+A command frame has 10 bytes and a telemetry frame 11, so both directions together carry 420 bytes/s of the 11.5 kB/s that
+115200 baud 8N1 carries.
 
-About 140 bytes per message (up to about 150 with large or negative distances). At 20 Hz
-that is at most 3 kB/s of the 11.5 kB/s that 115200 baud 8N1 carries (10 bits per byte), in
-each direction. A command object is about 170 bytes; the core renews `drive` every 0.1 s,
-so commands stay under 2 kB/s.
+The frame carries no time; the core stamps it on arrival and unwraps the distances. It derives
+the heading from the two distances (clockwise, track width 0.143 m). The core stops trusting its
+home tracking if no telemetry arrives for 1 s. Inside the core the message is routed as type
+`"telemetry"` with `left_distance_m`, `right_distance_m`, `heading_deg`, `ultrasonic_cm`,
+`ack_seq` and `search_button`.
 
-The message carries no time; the core stamps it on arrival. The core stops trusting its home
-tracking if no telemetry arrives for 1 s. Inside the core the message is routed as type
-`"telemetry"` with `left_distance_m`, `right_distance_m`, `heading_deg`, `ultrasonic_cm` and
-`search_button`. Speeds stay in cm/s throughout the core, as on the wire.
+### The viewer's commands
 
-Not in 7.6 and therefore not sent: emergency stop state, IMU raw values, servo positions.
+The control rail of the viewer still sends the older JSON commands of milestone 3 (`drive` with
+speed in cm/s and steering angle in rad, `rotate`, `stop`, postures, `brav`, `signal_found`,
+`head_tilt` in rad) over the WebSocket; `PicoFirmware.handle` acts on them for driving the dog by
+hand. A frame from the core overrides them only when the core changes something.
 
 ## Behaviour the firmware team should check
 
 | Topic | What the emulator does | Status |
 | --- | --- | --- |
-| Meaning of `angle` | steering angle of a bicycle with the wheel-to-caster wheelbase: turn rate = speed · tan(angle) / wheelbase | **assumption, to agree** |
-| Signs of `rotate`, `angle`, `heading_rad`, `head_tilt` | clockwise / down positive, as the core uses them | **assumption, 7.6 leaves them open** |
-| Turn speed for `rotate` | 90°/s, slowing over the last degrees, done within 2° | assumption |
-| Drive timeout | 0.5 s, then stop | as in 7.6 |
+| Wheel speeds | follow `speed_left` / `speed_right` with a ramp of 0.8 m/s² | assumption |
+| Watchdog | 0.5 s without a valid frame, then stop | as agreed |
 | Servo speed | 4 rad/s (MG946R class) | from datasheet class |
 | H-bridge when idle | **brake** (hold speed 0); **coast** while the leg servos move | needed, see finding 3 in the robot model |
-| Emergency stop | wheels braked, motion commands ignored until released | matches the "Not-Aus" input; not reported over UART (open point in 7.6) |
+| Emergency stop | wheels braked, motion commands ignored until released | matches the "Not-Aus" input; not reported over UART |
 
 ## Talking to it by hand
 
-With the simulator running, any serial tool can play the core:
+With the simulator running, any serial tool can play the core, e.g. «Sitz» (seq 1):
 
 ```bash
-python3 -c "import os; f=os.open('/tmp/pren-uart-pi', os.O_RDWR); os.write(f, b'{\"sitz\":true}\n')"
+python3 -c "import os; f=os.open('/tmp/pren-uart-pi', os.O_RDWR); os.write(f, bytes.fromhex('a501000000000002013e'))"
 ```

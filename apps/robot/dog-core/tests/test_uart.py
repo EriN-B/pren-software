@@ -1,9 +1,8 @@
 """Exercise the real POSIX transport through a pseudo-terminal, without GPIO."""
 
-import json
+import math
 import os
 import select
-import struct
 import termios
 import threading
 import time
@@ -22,19 +21,14 @@ from dog_core.states import (
     platz,
     sitz,
 )
-from dog_core.uart import Uart
-from dog_core.uart_protocol import COMMAND_FIELDS
-
-
-def command(**fields):
-    """A complete command object of report 7.6: unset fields are null."""
-    return {name: fields.get(name) for name in COMMAND_FIELDS}
+from dog_core.uart import POSTURES, TRACK_WIDTH, TURN_RATE, Uart, rpm
+from dog_core.uart_protocol import decode_command, encode_telemetry, extract_frame
 
 
 class MasterDrain:
     """Read the pty master in the background so writes never block.
 
-    The macOS pty buffer is smaller than a few complete 7.6 command objects.
+    The sender keeps writing frames every 50 ms while a test runs.
     """
 
     def __init__(self, master):
@@ -51,14 +45,9 @@ class MasterDrain:
                 with self._lock:
                     self._data += chunk
 
-    def lines(self, count, timeout=1.0):
-        deadline = time.monotonic() + timeout
-        while True:
-            with self._lock:
-                data = bytes(self._data)
-            if data.count(b"\n") >= count or time.monotonic() > deadline:
-                return data.splitlines()
-            time.sleep(0.005)
+    def data(self):
+        with self._lock:
+            return bytes(self._data)
 
     def __enter__(self):
         self._thread.start()
@@ -244,40 +233,54 @@ def test_read_uses_one_deadline_for_all_fragments(serial_pair):
         assert wait.call_args_list[1].args[3] == pytest.approx(0.02)
 
 
+def frames(data: bytes) -> list[dict]:
+    """Every complete command frame in `data`, decoded."""
+    buffer = bytearray(data)
+    found = []
+    while (frame := extract_frame(buffer)) is not None:
+        found.append(decode_command(frame[1]))
+    return found
+
+
+def first_command(master, timeout=1.0):
+    assert select.select([master], [], [], timeout)[0]
+    return frames(os.read(master, 1024))[0]
+
+
+IDLE = {"speed_left": 0.0, "speed_right": 0.0, "head_tilt": 0.0}
+LEGS = {"legs_front": False, "legs_back": False}
+
+
 @pytest.mark.parametrize(
     ("method", "arguments", "expected"),
     [
-        ("rotate", (180,), command(rotate=3.141593)),
-        ("rotate", (-90.5,), command(rotate=-1.579523)),
-        ("rotate", (720,), command(rotate=12.566371)),
-        ("drive", (50, 15), command(drive={"speed": 50, "angle": 0.261799})),
-        ("drive", (-100,), command(drive={"speed": -100, "angle": 0.0})),
-        ("drive", (7.5, -30), command(drive={"speed": 7.5, "angle": -0.523599})),
-        ("drive", (22.5, 0), command(drive={"speed": 22.5, "angle": 0.0})),
-        ("drive", (0,), command(drive={"speed": 0, "angle": 0.0})),
-        ("stop", (), command(stop=True)),
-        ("head_tilt", (30,), command(head_tilt=0.523599)),
-        ("head_tilt", (0,), command(head_tilt=0.0)),
-        ("head_tilt", (-15.5,), command(head_tilt=-0.270526)),
-        ("sitz", (), command(sitz=True)),
-        ("platz", (), command(platz=True)),
-        ("auf", (), command(auf=True)),
-        ("vorderbeine_runter", (), command(vorderbeine_runter=True)),
-        ("brav", (), command(brav=True)),
-        ("signal_found", (), command(signal_found=True)),
+        ("drive", (7.5, -30), {"speed_left": 14.6, "speed_right": 21.2}),
+        ("drive", (22.5, 0), {"speed_left": 53.7, "speed_right": 53.7}),
+        ("drive", (22.5, 15), {"speed_left": 58.2, "speed_right": 49.2}),
+        ("drive", (-22.5, 0), {"speed_left": -53.7, "speed_right": -53.7}),
+        ("drive", (0,), IDLE),
+        ("stop", (), IDLE),
+        ("head_tilt", (30,), {"head_tilt": 30.0}),
+        ("head_tilt", (-15.5,), {"head_tilt": -15.5}),
+        ("head_tilt", (80,), {"head_tilt": 50.0}),  # clamped to the protocol's range
+        ("head_tilt", (-60,), {"head_tilt": -40.0}),
+        ("sitz", (), {"legs_front": False, "legs_back": True}),
+        ("platz", (), {"legs_front": True, "legs_back": True}),
+        ("auf", (), LEGS),
+        ("vorderbeine_runter", (), {"legs_front": True, "legs_back": False}),
+        ("brav", (), {"brav": True, "signal_found": False}),
+        ("signal_found", (), {"brav": False, "signal_found": True}),
     ],
 )
-def test_movement_commands_are_newline_delimited_json(
+def test_commands_send_the_complete_state_at_once(
     serial_pair, method, arguments, expected
 ):
     master, _, uart = serial_pair
     with uart:
         assert getattr(uart, method)(*arguments) is None
-        assert select.select([master], [], [], 1)[0]
-        message = os.read(master, 1024)
-        assert message.endswith(b"\n")
-        assert message.count(b"\n") == 1
-        assert json.loads(message.decode("ascii")) == expected
+        sent = first_command(master)
+        assert {name: sent[name] for name in expected} == expected
+        assert sent["seq"] == 1
 
 
 @pytest.mark.parametrize(
@@ -309,18 +312,72 @@ def test_invalid_movement_commands_send_nothing(serial_pair, method, arguments):
         assert not select.select([master], [], [], 0)[0]
 
 
-def test_multiple_commands_preserve_message_boundaries(serial_pair):
+def test_state_is_resent_every_50_ms_and_drive_expires(serial_pair):
     master, _, uart = serial_pair
     with uart, MasterDrain(master) as drain:
-        uart.rotate(180)
-        uart.drive(50)
-        uart.stop()
-        messages = drain.lines(3)
-        assert [json.loads(message) for message in messages] == [
-            command(rotate=3.141593),
-            command(drive={"speed": 50, "angle": 0.0}),
-            command(stop=True),
-        ]
+        uart.sitz()
+        uart.drive(22.5)
+        time.sleep(0.8)
+        sent = frames(drain.data())
+    # 0.8 s at 20 Hz plus the two immediate frames.
+    assert 15 <= len(sent) <= 20
+    assert [frame["seq"] for frame in sent] == list(range(1, len(sent) + 1))
+    assert all(frame["legs_back"] for frame in sent[1:])
+    driving = [frame["speed_left"] > 0 for frame in sent[1:]]
+    # Drive lasts 0.5 s unless renewed, then the wheels stop.
+    assert 9 <= driving.count(True) <= 11
+    assert driving == sorted(driving, reverse=True)
+
+
+def test_brav_bit_stays_set_for_a_few_frames_only(serial_pair):
+    master, _, uart = serial_pair
+    with uart, MasterDrain(master) as drain:
+        uart.brav()
+        time.sleep(0.4)
+        sent = frames(drain.data())
+    assert [frame["brav"] for frame in sent[:6]] == [True] * 4 + [False] * 2
+
+
+def test_rotate_turns_the_wheels_until_the_encoders_report_the_heading(serial_pair):
+    master, _, uart = serial_pair
+    quarter = math.pi / 2 * TRACK_WIDTH * 1000  # mm the left wheel leads for 90 degrees
+
+    def telemetry(lead_mm):
+        return encode_telemetry(
+            {
+                "dist_left_mm": round(lead_mm / 2),
+                "dist_right_mm": round(-lead_mm / 2),
+                "ultrasonic_mm": None,
+                "ack_seq": 0,
+                "search_button": False,
+            }
+        )
+
+    with uart, MasterDrain(master) as drain:
+        with pytest.raises(RuntimeError, match="No telemetry"):
+            uart.rotate(90)
+        telemetries = uart.subscribe("telemetry")
+        uart.start_receiving()
+        os.write(master, telemetry(0))
+        telemetries.get(timeout=1)
+        uart.rotate(90)
+        time.sleep(0.12)
+        turning = frames(drain.data())[-1]
+        # Clockwise: left wheel forwards, right wheel backwards, at 90 degrees/s.
+        assert turning["speed_left"] == pytest.approx(-turning["speed_right"])
+        assert turning["speed_left"] == pytest.approx(
+            rpm(TURN_RATE * TRACK_WIDTH / 2), abs=0.1
+        )
+        os.write(master, telemetry(quarter * 0.9))
+        telemetries.get(timeout=1)
+        time.sleep(0.12)
+        slower = frames(drain.data())[-1]
+        assert 0 < slower["speed_left"] < turning["speed_left"]
+        os.write(master, telemetry(quarter))
+        telemetries.get(timeout=1)
+        time.sleep(0.12)
+        done = frames(drain.data())[-1]
+        assert done["speed_left"] == done["speed_right"] == 0
 
 
 @pytest.mark.parametrize(
@@ -353,59 +410,36 @@ def test_movement_command_propagates_write_failure(serial_pair):
         uart.stop()
 
 
-def test_protocol_can_be_replaced_with_binary_without_changing_movement_calls(
-    serial_pair,
-):
-    class BinaryProtocol:
-        def encode_rotate(self, degrees: float) -> bytes:
-            return struct.pack("<Bf", 0x01, degrees)
-
-        def encode_drive(self, speed: float, angle: float) -> bytes:
-            return struct.pack("<Bff", 0x02, speed, angle)
-
-        def encode_stop(self) -> bytes:
-            return b"\x03"
-
-        def encode_head_tilt(self, deg: float) -> bytes:
-            return struct.pack("<Bf", 0x09, deg)
-
-        def encode_sitz(self) -> bytes:
-            return b"\x04"
-
-        def encode_platz(self) -> bytes:
-            return b"\x05"
-
-        def encode_auf(self) -> bytes:
-            return b"\x06"
-
-        def encode_brav(self) -> bytes:
-            return b"\x07"
-
-        def encode_signal_found(self) -> bytes:
-            return b"\x08"
+def test_protocol_can_be_replaced_without_changing_movement_calls(serial_pair):
+    class TextProtocol:
+        def encode_command(self, command):
+            return f"{command['speed_left']:.1f} {command['legs_back']:d};".encode()
 
     master, slave, _ = serial_pair
-    with Uart(os.ttyname(slave), protocol=BinaryProtocol()) as uart:
-        uart.rotate(180)
-        uart.drive(2.5, -15)
-        uart.stop()
+    with (
+        Uart(os.ttyname(slave), protocol=TextProtocol()) as uart,
+        MasterDrain(master) as drain,
+    ):
         uart.sitz()
-        uart.platz()
-        uart.auf()
-        uart.brav()
-        uart.signal_found()
-        uart.head_tilt(30)
-        assert select.select([master], [], [], 1)[0]
-        # No JSON or newline may be added by the UART transport.
-        assert os.read(master, 1024) == (
-            b"\x01"
-            + struct.pack("<f", 180)
-            + b"\x02"
-            + struct.pack("<ff", 2.5, -15)
-            + b"\x03"
-            + b"\x04\x05\x06\x07\x08\x09"
-            + struct.pack("<f", 30)
-        )
+        uart.drive(22.5)
+        time.sleep(0.03)
+        # The transport adds no framing of its own.
+        assert drain.data() == b"0.0 1;53.7 1;"
+
+
+def posture_events(sent: list[dict]) -> list[str]:
+    """Postures as they change and each start of «Brav», in order."""
+    names = {front_back: name for name, front_back in POSTURES.items()}
+    events, legs, brav = [], None, False
+    for frame in sent:
+        current = (frame["legs_front"], frame["legs_back"])
+        if current != legs:
+            events.append(names[current])
+            legs = current
+        if frame["brav"] and not brav:
+            events.append("brav")
+        brav = frame["brav"]
+    return events
 
 
 @pytest.mark.parametrize(
@@ -444,10 +478,10 @@ def test_states_send_commands_before_continuing(
     drain = MasterDrain(master)
 
     def commands_received(*args):
-        messages = drain.lines(len(expected))
-        assert [json.loads(message) for message in messages] == [
-            command(**{name: True}) for name in expected
-        ]
+        deadline = time.monotonic() + 1
+        while posture_events(frames(drain.data())) != expected:
+            assert time.monotonic() < deadline, posture_events(frames(drain.data()))
+            time.sleep(0.005)
 
     callback = {
         "recognition": machine.command_recognition.start,

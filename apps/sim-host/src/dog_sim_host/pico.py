@@ -1,29 +1,27 @@
 """Emulates the Raspberry Pi Pico 2 firmware: UART commands in, motors and telemetry out.
 
-The real Pico and the Pi 4 speak the UART protocol of the PREN report, chapter 7.6
-«Schnittstellen», plus the posture command `vorderbeine_runter`: 115200 Baud 8N1, one compact JSON object per line, the complete
-object in both directions, null for every field that is not set. Units are cm/s, cm
-and rad. This module does the same against the simulated robot, so the core cannot
-tell the difference.
+The real Pico and the Pi 4 speak the binary UART protocol agreed with electronics (see
+`dog_sim_host.uart_frames` and the report, chapter «Schnittstellen»). This module does
+the same against the simulated robot, so the core cannot tell the difference.
 
-Commands (Pi to Pico), every field of `COMMANDS` in every message:
+Commands (Pi to Pico, `receive`), every 50 ms, the complete state each time:
 
-| field          | example                       | effect                                   |
-| -------------- | ----------------------------- | ---------------------------------------- |
-| `drive`        | `{"speed": 3, "angle": 0}`    | drive at speed (cm/s) with steering angle (rad); expires after `DRIVE_TIMEOUT` |
-| `rotate`       | `1.570796`                    | turn in place by the angle (rad) using the IMU heading, then stop |
-| `stop`         | `true`                        | stop driving and turning (ramps down)    |
-| `sitz` / `platz` / `auf` / `vorderbeine_runter` | `true` | move the leg servos to that posture |
-| `brav`         | `true`                        | wag the tail                             |
-| `signal_found` | `true`                        | shake the head                           |
-| `head_tilt`    | `0.523599`                    | absolute head tilt (rad), limited to ±π/4 |
+| field                        | effect                                                 |
+| ---------------------------- | ------------------------------------------------------ |
+| `speed_left`, `speed_right`  | wheel speeds in rpm; the wheels stop after `WATCHDOG` without a frame |
+| `head_tilt`                  | head tilt in degrees from neutral, positive down, -40 to +50 |
+| `legs_front`, `legs_back`    | posture: 00 auf, 01 sitz, 10 vorderbeine_runter, 11 platz |
+| `brav`, `signal_found`       | 0 -> 1 starts the tail wag or the head shake             |
+| `seq`                        | transaction number, sent back as `ack_seq`             |
 
-Signs follow dog-core: positive `rotate` and `angle` turn clockwise (right), positive
-`head_tilt` pitches the head down. 7.6 does not fix them yet.
+Telemetry (Pico to Pi, `telemetry_frame`) every 50 ms, also when standing still: the
+signed distance each driven wheel has rolled (mm), the ultrasonic distance (mm),
+`ack_seq` and the search button (always 0 in the sim). `telemetry` gives the same readings plus the IMU yaw as a dict for the viewer.
 
-Telemetry (Pico to Pi) every 50 ms, also when standing still, see `telemetry`:
-``{"encoder_odometry": {"left_distance_cm", "right_distance_cm"}, "heading_rad",
-"ultrasonic_cm", "search_button"}``.
+The viewer's control rail still sends the older JSON commands (`drive` with speed and
+steering angle, `rotate`, `stop`, postures, `head_tilt` in rad); `handle` acts on
+those, for driving the dog by hand. A command frame from the core replaces such a
+motion only when the core's wheel speeds change.
 
 Wheel speeds never jump: like a motor driver with a ramp, each wheel's speed changes by
 at most `WHEEL_ACCEL`, so starting, stopping and turning are smooth. Only the
@@ -34,10 +32,22 @@ import logging
 import math
 from collections import deque
 
+from dog_sim_host.uart_frames import (
+    NO_ECHO,
+    Command,
+    encode_telemetry,
+)
 from dog_sim_host.world import World
 
 log = logging.getLogger(__name__)
 
+#: Posture per leg bits (legs_front, legs_back) of a command frame.
+LEG_BITS = {
+    (False, False): "auf",
+    (False, True): "sitz",
+    (True, False): "vorderbeine_runter",
+    (True, True): "platz",
+}
 #: Leg servo targets in radians per posture. 0 = auf, legs nearly stretched;
 #: positive lowers the body. Sitz lowers the rear, platz lowers everything,
 #: vorderbeine_runter lowers the front (before brav and for the bone approach).
@@ -61,10 +71,11 @@ COMMANDS = (
     "signal_found",
     "head_tilt",
 )
-HEAD_TILT_LIMIT = math.pi / 4  # rad; report 7.6
+HEAD_TILT_LIMITS = (math.radians(-40), math.radians(50))  # rad; the protocol's range
 SONAR_RANGE = 4.0  # m; HC-SR04 class sensor, beyond it the Pico reports no distance
 SERVO_SPEED = 4.0  # rad/s; hobby servos move about 60 degrees in 0.15-0.25 s
-DRIVE_TIMEOUT = 0.5  # s; the dog stops if the core stops sending drive commands
+DRIVE_TIMEOUT = 0.5  # s; a drive command of the viewer lasts this long
+WATCHDOG = 0.5  # s; without a command frame for this long the wheels stop
 WHEEL_ACCEL = 0.8  # m/s^2 per wheel; 0 to DRIVE_SPEED (0.225 m/s) in about 0.3 s
 TURN_RATE = math.radians(90)  # rad/s for rotate
 TURN_TOLERANCE = 2.0  # degrees
@@ -120,9 +131,55 @@ class PicoFirmware:
         self._wheel_speed = [0.0, 0.0]
         self._wag_until = 0.0
         self._shake_until = 0.0
+        #: Wheel speeds in m/s from the core's command frames, and when the last came.
+        self._frame_wheels = (0.0, 0.0)
+        self._last_frame = -math.inf
+        self._previous: Command | None = None
+        self.ack_seq = 0
+
+    def receive(self, command: Command) -> None:
+        """Act on one command frame from the core.
+
+        Frames repeat the complete state every 50 ms, so only what changed since the
+        previous frame is acted on: posture, head tilt and wheel speeds stay as the
+        viewer set them until the core changes them. The wheels stop when frames stop.
+        """
+        now = self.world.time
+        previous = self._previous or {}
+        changed = {
+            name: value
+            for name, value in command.items()
+            if previous.get(name) != value
+        }
+        self._previous = dict(command)
+        self._last_frame = now
+        self.ack_seq = command["seq"]
+        if set(changed) - {"seq"}:
+            self.log.append({k: v for k, v in command.items() if k != "seq"})
+        if "speed_left" in changed or "speed_right" in changed:
+            self._drive = self._turn_target = None
+            per_rpm = math.tau * self.wheel_radius / 60
+            self._frame_wheels = (
+                command["speed_left"] * per_rpm,
+                command["speed_right"] * per_rpm,
+            )
+        if "legs_front" in changed or "legs_back" in changed:
+            self.posture = LEG_BITS[(command["legs_front"], command["legs_back"])]
+        if changed.get("brav"):
+            self._wag_until = now + TRICK_SECONDS
+        if changed.get("signal_found"):
+            self._shake_until = now + TRICK_SECONDS
+        if "head_tilt" in changed:
+            self._set_head_tilt(math.radians(command["head_tilt"]))
+
+    def _set_head_tilt(self, angle: float) -> None:
+        """Move the head to `angle` rad, within the protocol's and the joint's range."""
+        low, high = self._head_tilt_range
+        low, high = max(low, HEAD_TILT_LIMITS[0]), min(high, HEAD_TILT_LIMITS[1])
+        self._head_tilt_target = max(low, min(high, angle))
 
     def handle(self, message: dict) -> None:
-        """Act on one command object of report 7.6 from the core (or the viewer).
+        """Act on one JSON command of the viewer (the older protocol of report 7.6).
 
         Missing fields count as null. Every field that is set is acted on, in the
         order of `COMMANDS`.
@@ -163,9 +220,7 @@ class PicoFirmware:
         if fields["signal_found"]:
             self._shake_until = now + TRICK_SECONDS
         if fields["head_tilt"] is not None:
-            low, high = self._head_tilt_range
-            low, high = max(low, -HEAD_TILT_LIMIT), min(high, HEAD_TILT_LIMIT)
-            self._head_tilt_target = max(low, min(high, _number(fields["head_tilt"])))
+            self._set_head_tilt(_number(fields["head_tilt"]))
 
     def control(self) -> None:
         """Set every actuator target for the next physics step."""
@@ -192,9 +247,7 @@ class PicoFirmware:
         data.actuator("neck").ctrl = 0.5 * math.sin(now * 12) if shake else 0.0
         data.actuator("neck_tilt").ctrl = self._head_tilt
 
-        speed, turn_cw = self._motion(now)
-        offset = turn_cw * self.track_width / 2
-        targets = (speed + offset, speed - offset)
+        targets = self._wheel_targets(now)
         if self.emergency_stop:
             self._wheel_speed = [0.0, 0.0]  # the emergency stop does not ramp
         else:
@@ -206,7 +259,7 @@ class PicoFirmware:
             ]
         # H-bridge: coast while the legs move, so the wheels roll as the legs spread
         # (braked, the servos stall); otherwise hold the wheel speed, which brakes at 0.
-        rolling = any(self._wheel_speed) or speed or turn_cw
+        rolling = any(self._wheel_speed) or any(targets)
         coast = legs_moving and not (rolling or self.emergency_stop)
         self._set_wheel_gain(0.0 if coast else self._wheel_gain)
         left, right = self._wheel_speed
@@ -220,13 +273,30 @@ class PicoFirmware:
             model.actuator_gainprm[actuator, 0] = gain
             model.actuator_biasprm[actuator, 2] = -gain
 
+    def telemetry_frame(self) -> bytes:
+        """The telemetry frame the Pico sends every 50 ms."""
+        readings = self.telemetry()
+        encoders = readings["encoder_odometry"]
+        ultrasonic = readings["ultrasonic_cm"]
+        return encode_telemetry(
+            {
+                "dist_left_mm": round(encoders["left_distance_cm"] * 10),
+                "dist_right_mm": round(encoders["right_distance_cm"] * 10),
+                "ultrasonic_mm": NO_ECHO
+                if ultrasonic is None
+                else round(ultrasonic * 10),
+                "ack_seq": self.ack_seq,
+                "search_button": readings["search_button"],
+            }
+        )
+
     def telemetry(self) -> dict:
-        """The telemetry the Pico sends every 50 ms (report 7.6, «UART-Telemetrie»).
+        """The Pico's readings as a dict, for the viewer and `telemetry_frame`.
 
         Encoders are the signed distance each front wheel has rolled (cm), the heading
-        is the IMU yaw, clockwise in rad within [0, 2π). The ultrasonic distance is
-        null when the sensor sees nothing within `SONAR_RANGE`. The simulated robot
-        has no search button, so it is never pressed.
+        is the IMU yaw, clockwise in rad within [0, 2π) (the viewer shows it; the real
+        robot has no IMU on the wire). The ultrasonic distance is null when the sensor
+        sees nothing within `SONAR_RANGE`. The simulated robot has no search button.
         """
         world = self.world
         distance = float(world.sensor("sonar")[0])  # -1 when the ray hits nothing
@@ -261,7 +331,8 @@ class PicoFirmware:
     @property
     def status(self) -> dict:
         """What the Pico is doing, for the viewer."""
-        speed, turn = self._motion(self.world.time)
+        left, right = self._wheel_targets(self.world.time)
+        speed, turn = (left + right) / 2, (left - right) / self.track_width
         return {
             "posture": self.posture,
             "emergency_stop": self.emergency_stop,
@@ -271,10 +342,20 @@ class PicoFirmware:
             "log": list(self.log),
         }
 
-    def _motion(self, now: float) -> tuple[float, float]:
-        """Forward speed in m/s and clockwise turn rate in rad/s right now."""
+    def _wheel_targets(self, now: float) -> tuple[float, float]:
+        """Target surface speed of the left and right wheel in m/s right now."""
         if self.emergency_stop:
             return 0.0, 0.0
+        if self._drive is None and self._turn_target is None:
+            if now - self._last_frame > WATCHDOG:
+                return 0.0, 0.0
+            return self._frame_wheels
+        speed, turn_cw = self._motion(now)
+        offset = turn_cw * self.track_width / 2
+        return speed + offset, speed - offset
+
+    def _motion(self, now: float) -> tuple[float, float]:
+        """Forward speed in m/s and clockwise turn rate in rad/s of the viewer's command."""
         if self._turn_target is not None:
             error = (self._turn_target - self.world.heading_cw() + 180) % 360 - 180
             if abs(error) <= TURN_TOLERANCE:

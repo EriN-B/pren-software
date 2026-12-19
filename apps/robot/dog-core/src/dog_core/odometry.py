@@ -1,4 +1,4 @@
-"""Wheel/IMU odometry in a fixed coordinate frame whose origin is home."""
+"""Wheel odometry in a fixed coordinate frame whose origin is home."""
 
 import math
 from dataclasses import dataclass
@@ -19,7 +19,8 @@ class Odometry:
 
     Call record() for every sensor sample, in every state. Distances must be
     signed cumulative metres, increasing forwards on both wheels. Heading must
-    be IMU yaw in clockwise degrees. Timestamp is the sensor's monotonic time
+    be the clockwise heading in degrees (`Uart` derives it from the wheel
+    encoders). Timestamp is the sensor's monotonic time
     in seconds. The first sample establishes the encoder and heading offsets;
     it must arrive while the robot is still at its startup position.
     """

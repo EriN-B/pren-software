@@ -13,9 +13,41 @@ from threading import Event, Lock, RLock, Thread, current_thread
 from typing import Self
 
 from dog_core.odometry import Odometry
-from dog_core.uart_protocol import JsonUartProtocol, UartProtocol
+from dog_core.uart_protocol import (
+    HEAD_TILT_MAX,
+    HEAD_TILT_MIN,
+    BinaryUartProtocol,
+    Command,
+    UartProtocol,
+)
 
 DRIVE_SPEED = 22.5  # cm/s, 2.5 x 9 cm/s
+
+# Robot geometry (CAD, same as the simulator's dog.xml).
+WHEEL_DIAMETER = 0.08  # m, driven front wheels
+TRACK_WIDTH = 0.143  # m, between the two driven wheels
+WHEELBASE = 0.227  # m, driven axle to the rear omni wheels
+
+SEND_PERIOD = 0.05  # s; the Pico stops the wheels after 0.5 s without a frame
+DRIVE_TIMEOUT = 0.5  # s; drive() must be renewed, else the wheels stop
+TRIGGER_FRAMES = 4  # frames a brav / signal_found bit stays set (0 -> 1 starts it)
+TURN_RATE = math.radians(90)  # rad/s for rotate()
+TURN_TOLERANCE = 2.0  # degrees; rotate() is done within this
+TURN_TIMEOUT = 10.0  # s; a turn that does not finish stops the wheels
+MAX_STEER = 80.0  # degrees; steering angles are limited to this
+
+#: Leg bits per posture: (legs_front, legs_back).
+POSTURES = {
+    "auf": (False, False),
+    "sitz": (False, True),
+    "vorderbeine_runter": (True, False),
+    "platz": (True, True),
+}
+
+
+def rpm(speed: float) -> float:
+    """Wheel speed in rpm for a surface speed in m/s."""
+    return speed * 60 / (math.pi * WHEEL_DIAMETER)
 
 
 class Uart:
@@ -26,11 +58,16 @@ class Uart:
     writes may run concurrently, but calls in the same direction are serialized.
     Path recording stops automatically on close. Stop other I/O workers first.
 
-    States use ``rotate()``, ``drive()`` and ``stop()``. The replaceable protocol
-    defines their byte representation; the default is the JSON protocol of the
-    report, chapter 7.6. Incoming telemetry is routed as type ``"telemetry"``.
-    Calls queue requests without waiting for acknowledgement or movement
-    completion. The byte transport is kept internal to this class.
+    States use ``rotate()``, ``drive()``, ``stop()``, ``head_tilt()`` and the
+    posture calls. They change the command state (`Command`), which a sender
+    thread transmits every 50 ms from the first command on, as the Pico expects.
+    The Pico only regulates two wheel speeds: this class turns speed and steering
+    angle into wheel speeds and turns in place itself, measured by the encoders.
+    Incoming telemetry is routed as type ``"telemetry"`` with cumulative wheel
+    distances in metres and the clockwise heading in degrees, both from the
+    encoders, plus ``search_button``. Calls return without waiting for movement to
+    finish. The replaceable
+    protocol defines the bytes; the default is `BinaryUartProtocol`.
     """
 
     def __init__(
@@ -59,8 +96,7 @@ class Uart:
         self._timeout = timeout
         self._write_timeout = write_timeout
         self._log = logger if logger is not None else logging.getLogger(__name__)
-        # TODO: Swap the encoder to change the wire format without changing states.
-        self._protocol = JsonUartProtocol() if protocol is None else protocol
+        self._protocol = BinaryUartProtocol() if protocol is None else protocol
         self._fd: int | None = None
         self._read_lock = Lock()
         self._write_lock = RLock()
@@ -72,6 +108,24 @@ class Uart:
         self._odometry_error: str | None = None
         self._routing_lock = Lock()
         self._subscribers: dict[str, list[Queue[dict[str, object]]]] = {}
+        self._command: Command = {
+            "speed_left": 0.0,
+            "speed_right": 0.0,
+            "head_tilt": 0.0,
+            "legs_front": False,
+            "legs_back": False,
+            "brav": False,
+            "signal_found": False,
+            "seq": 0,
+        }
+        self._drive: tuple[float, float] | None = None  # wheel speeds in m/s
+        self._drive_until = 0.0
+        self._turn_target: float | None = None  # encoder heading, clockwise degrees
+        self._turn_until = 0.0
+        self._triggers = {"brav": 0, "signal_found": 0}  # frames left with bit set
+        self._heading: float | None = None  # latest encoder heading, degrees
+        self._sender: Thread | None = None
+        self._sender_stop = Event()
 
     @property
     def is_open(self) -> bool:
@@ -106,6 +160,10 @@ class Uart:
 
     def close(self) -> None:
         """Close the port after active I/O finishes; safe to call repeatedly."""
+        self._sender_stop.set()
+        if self._sender is not None and self._sender is not current_thread():
+            self._sender.join(timeout=1.0)
+        self._sender = None
         self._receiver_stop.set()
         if self._receiver is not None and self._receiver is not current_thread():
             self._receiver.join(timeout=1.0)
@@ -171,9 +229,10 @@ class Uart:
 
     def _dispatch_message(self, message: dict[str, object]) -> None:
         message_type = message["type"]
+        if message_type == "telemetry":
+            message = self._telemetry(message)
         records_path = (
             message_type == "telemetry"
-            and message["heading_deg"] is not None
             and self._path is not None
             and self._odometry_error is None
         )
@@ -189,6 +248,93 @@ class Uart:
                 heading_deg=message["heading_deg"],
             )
             self._last_odometry = time.monotonic()
+
+    def _telemetry(self, raw: dict[str, object]) -> dict[str, object]:
+        """Add metres, encoder heading and receive time; steer a running turn."""
+        left = raw["left_mm"] / 1000
+        right = raw["right_mm"] / 1000
+        # Differential drive: the left wheel ahead of the right one turns clockwise.
+        heading = math.degrees((left - right) / TRACK_WIDTH) % 360
+        self._heading = heading
+        self._steer_turn(heading)
+        return {
+            "type": "telemetry",
+            "timestamp": time.monotonic(),
+            "left_distance_m": left,
+            "right_distance_m": right,
+            "heading_deg": heading,
+            "ultrasonic_cm": raw["ultrasonic_cm"],
+            "ack_seq": raw["ack_seq"],
+            "search_button": raw["search_button"],
+        }
+
+    def _steer_turn(self, heading: float) -> None:
+        """Turn in place towards the target, slowing down over the last degrees."""
+        with self._write_lock:
+            if self._turn_target is None:
+                return
+            error = (self._turn_target - heading + 180) % 360 - 180
+            if abs(error) <= TURN_TOLERANCE or time.monotonic() >= self._turn_until:
+                if abs(error) > TURN_TOLERANCE:
+                    self._log.warning("Turn stopped %.1f degrees short", error)
+                self._turn_target = None
+                self._send_frame()  # stop now, not with the next frame
+
+    def _turn_speeds(self) -> tuple[float, float]:
+        """Wheel speeds in m/s for the running turn, as the encoders report it."""
+        error = (self._turn_target - self._heading + 180) % 360 - 180
+        rate = min(TURN_RATE, math.radians(abs(error)) * 3)
+        wheel = math.copysign(rate * TRACK_WIDTH / 2, error)
+        return wheel, -wheel
+
+    def _wheel_speeds(self) -> tuple[float, float]:
+        if self._turn_target is not None and self._heading is not None:
+            return self._turn_speeds()
+        if self._drive is not None and time.monotonic() < self._drive_until:
+            return self._drive
+        self._drive = None
+        return 0.0, 0.0
+
+    def _send_frame(self) -> None:
+        """Send the complete command state once; called every 50 ms and on changes."""
+        with self._write_lock:
+            left, right = self._wheel_speeds()
+            command = self._command
+            command["speed_left"] = rpm(left)
+            command["speed_right"] = rpm(right)
+            for name, frames in self._triggers.items():
+                command[name] = frames > 0
+                self._triggers[name] = max(0, frames - 1)
+            command["seq"] = (command["seq"] + 1) % 256
+            self._write(self._protocol.encode_command(command))
+
+    def _send_loop(self) -> None:
+        next_send = time.monotonic() + SEND_PERIOD
+        while not self._sender_stop.wait(max(0.0, next_send - time.monotonic())):
+            next_send += SEND_PERIOD
+            try:
+                self._send_frame()
+            except Exception:  # noqa: BLE001 - keep sending; the Pico's watchdog stops it
+                self._log.exception("Sending the command frame failed")
+
+    def _update(self, **changes: object) -> None:
+        """Change the command state, send it now and keep sending it every 50 ms."""
+        with self._write_lock:
+            self._require_open()
+            for name, value in changes.items():
+                if name in self._triggers:
+                    self._triggers[name] = TRIGGER_FRAMES
+                elif name.startswith("_"):
+                    setattr(self, name, value)
+                else:
+                    self._command[name] = value
+            self._send_frame()
+            if self._sender is None:
+                self._sender_stop.clear()
+                self._sender = Thread(
+                    target=self._send_loop, name="UART sender", daemon=True
+                )
+                self._sender.start()
 
     def _receive_messages(self) -> None:
         buffer = bytearray()
@@ -271,64 +417,86 @@ class Uart:
     def rotate(self, degrees: float) -> None:
         """Request a relative turn in place; positive degrees turn clockwise.
 
-        Negative degrees turn counterclockwise. The angle must be finite;
-        full revolutions are allowed. Returns once the command is queued,
-        without waiting for the turn to finish.
+        Negative degrees turn counterclockwise. The angle must be finite and
+        below a full turn. The wheels turn against each other until the
+        encoders report the new heading. Returns at once, without waiting.
         """
         self._validate_number("degrees", degrees)
         with self._write_lock:
+            self._require_open()
             self._require_odometry()
-            self._write(self._protocol.encode_rotate(degrees))
+            if self._heading is None:
+                raise RuntimeError("No telemetry yet; cannot measure a turn")
+            self._update(
+                _drive=None,
+                _turn_target=(self._heading + degrees) % 360,
+                _turn_until=time.monotonic() + TURN_TIMEOUT,
+            )
 
     def drive(self, speed: float, angle: float = 0.0) -> None:
         """Request driving at a speed in cm/s with a steering angle.
 
         Positive speed is forwards, negative is reverse, zero requests no
-        driving. Angle is in degrees: zero is straight, positive
-        steers right, negative steers left. Both values must be finite. The
-        Pico defines the robot's physical speed and steering limits.
+        driving. Angle is in degrees: zero is straight, positive steers right,
+        negative steers left, limited to 80 degrees. Like a bicycle with the
+        robot's wheelbase, this becomes a speed for each driven wheel.
 
-        Driving continues until superseded by another movement command; this
-        method only queues the request. Use ``stop()`` to request a stop.
+        Driving lasts 0.5 s; renew it to keep going. A new command replaces it,
+        ``stop()`` ends it at once.
         """
         self._validate_number("speed", speed)
         self._validate_number("angle", angle)
+        steer = math.radians(max(-MAX_STEER, min(MAX_STEER, angle)))
+        forward = speed / 100
+        turn = forward * math.tan(steer) / WHEELBASE  # rad/s, clockwise
+        offset = turn * TRACK_WIDTH / 2
         with self._write_lock:
             self._require_odometry()
-            self._write(self._protocol.encode_drive(speed, angle))
+            self._update(
+                _turn_target=None,
+                _drive=(forward + offset, forward - offset),
+                _drive_until=time.monotonic() + DRIVE_TIMEOUT,
+            )
 
     def stop(self) -> None:
-        """Request that the Pico stop both driving and rotation."""
-        self._write(self._protocol.encode_stop())
+        """Stop driving and turning: both wheel speeds 0."""
+        self._update(_drive=None, _turn_target=None)
 
     def head_tilt(self, deg: float) -> None:
-        """Request a head tilt in degrees; the Pico defines angle limits."""
+        """Request a head tilt in degrees from neutral; positive tilts down.
+
+        The protocol carries -40 to +50 degrees; values beyond are clamped.
+        """
         self._validate_number("deg", deg)
-        self._write(self._protocol.encode_head_tilt(deg))
+        self._update(head_tilt=max(HEAD_TILT_MIN, min(HEAD_TILT_MAX, deg)))
+
+    def _posture(self, name: str) -> None:
+        front, back = POSTURES[name]
+        self._update(legs_front=front, legs_back=back)
 
     def sitz(self) -> None:
-        """Queue the sit command without waiting for completion."""
-        self._write(self._protocol.encode_sitz())
+        """Sit: rear legs down."""
+        self._posture("sitz")
 
     def platz(self) -> None:
-        """Queue the lie-down command without waiting for completion."""
-        self._write(self._protocol.encode_platz())
+        """Lie down: all legs down."""
+        self._posture("platz")
 
     def auf(self) -> None:
-        """Queue the stand-up command without waiting for completion."""
-        self._write(self._protocol.encode_auf())
+        """Stand: all legs up."""
+        self._posture("auf")
 
     def vorderbeine_runter(self) -> None:
-        """Queue the lower-front-legs posture without waiting for completion."""
-        self._write(self._protocol.encode_vorderbeine_runter())
+        """Lower the front legs only."""
+        self._posture("vorderbeine_runter")
 
     def brav(self) -> None:
-        """Queue the «Brav» sequence (wag) without waiting for completion."""
-        self._write(self._protocol.encode_brav())
+        """Start the «Brav» sequence (wag) once."""
+        self._update(brav=True)
 
     def signal_found(self) -> None:
-        """Queue the bone-found signal without waiting for completion."""
-        self._write(self._protocol.encode_signal_found())
+        """Start the bone-found signal once."""
+        self._update(signal_found=True)
 
     def _read(self, size: int = 1) -> bytes:
         """Read up to ``size`` bytes within one overall read timeout.
@@ -338,6 +506,9 @@ class Uart:
         """
         if not isinstance(size, int) or size < 0:
             raise ValueError("size must be a non-negative integer")
+        # Check before waiting for the lock: the receiver holds it almost always.
+        if self._receiver is not None:
+            raise RuntimeError("UART receiver owns incoming data; use subscribe()")
         with self._read_lock:
             if self._receiver is not None:
                 raise RuntimeError("UART receiver owns incoming data; use subscribe()")

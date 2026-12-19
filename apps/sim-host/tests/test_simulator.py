@@ -1,6 +1,5 @@
 """Checks the simulated robot behaves like the core expects the real one to."""
 
-import json
 import logging
 import math
 import os
@@ -14,6 +13,11 @@ from dog_sim_host.core_adapters import GESTURE_THREAD, SimCamera, project
 from dog_sim_host.core_runner import CoreRunner
 from dog_sim_host.log_buffer import LogBuffer
 from dog_sim_host.pico import COMMANDS, PicoFirmware
+from dog_sim_host.uart_frames import (
+    decode_telemetry,
+    encode_command,
+    extract_frame,
+)
 from dog_sim_host.uart_link import PtyLink
 from dog_sim_host.world import DETECTABLE, World
 
@@ -191,9 +195,9 @@ def test_head_tilt_pitches_the_head_and_clamps_to_limits(robot):
     assert head_pitch_z() < neutral_z - 0.35
     assert tilt() == pytest.approx(35.0, abs=0.5)
 
-    pico.handle({"head_tilt": 2.0})  # clamped to ±π/4 (report 7.6)
+    pico.handle({"head_tilt": 2.0})  # clamped to +50 degrees, here the joint's 48.7
     world.advance(1.0, pico.control)
-    assert tilt() == pytest.approx(45.0, abs=0.5)
+    assert tilt() == pytest.approx(48.7, abs=0.5)
 
     pico.handle({"head_tilt": 0})
     world.advance(1.0, pico.control)
@@ -214,8 +218,8 @@ def test_telemetry_is_the_report_7_6_object(robot):
     assert 0 <= packet["heading_rad"] < math.tau
     # The chest sonar looks 45 degrees down: on a bare floor it measures the floor.
     assert 17.5 <= packet["ultrasonic_cm"] <= 19.5
-    # Report 7.6: about 130 bytes, 20 Hz fit the 115200 Baud line easily.
-    assert len(json.dumps(packet, separators=(",", ":"))) + 1 <= 150
+    # On the wire a telemetry frame has 10 bytes.
+    assert len(pico.telemetry_frame()) == 11
     drive(world, pico, 10, 0, 0.5)
     assert pico.telemetry()["encoder_odometry"]["left_distance_cm"] > 0  # forwards
 
@@ -236,30 +240,126 @@ def test_reset_restarts_the_encoders(robot):
     assert pico.telemetry()["encoder_odometry"]["left_distance_cm"] == 0
 
 
+def command(**fields):
+    """A complete command frame's fields: standing, wheels and head still."""
+    return {
+        "speed_left": 0.0,
+        "speed_right": 0.0,
+        "head_tilt": 0.0,
+        "legs_front": False,
+        "legs_back": False,
+        "brav": False,
+        "signal_found": False,
+        "seq": 0,
+        **fields,
+    }
+
+
+def frames(world, pico, seconds, **fields):
+    """Send the same command frame every 50 ms, as the core does."""
+    for _ in range(round(seconds / 0.05)):
+        pico.receive(command(**fields))
+        world.advance(0.05, pico.control)
+
+
+def test_frames_match_the_robots_codec():
+    # The same frames as in apps/robot/dog-core/tests/test_uart_protocol.py.
+    assert encode_command(
+        command(speed_left=53.7, speed_right=53.7, seq=1)
+    ) == bytes.fromhex("a50119021902000001c5")
+    buffer = bytearray(bytes.fromhex("a581a401c2012c01070184"))
+    assert decode_telemetry(extract_frame(buffer)[1]) == {
+        "dist_left_mm": 420,
+        "dist_right_mm": 450,
+        "ultrasonic_mm": 300,
+        "ack_seq": 7,
+        "search_button": True,
+    }
+
+
+def test_frame_wheel_speeds_drive_and_steer(robot):
+    world, pico = robot
+    start = dog(world).copy()
+    frames(world, pico, 2.0, speed_left=53.7, speed_right=53.7)  # 22.5 cm/s
+    assert dog(world)[0] - start[0] == pytest.approx(0.40, abs=0.05)
+    heading = world.heading_cw()
+    frames(world, pico, 1.0, speed_left=30, speed_right=-30)  # turn in place
+    assert (world.heading_cw() - heading) % 360 > 30  # clockwise
+
+
+def test_wheels_stop_when_frames_stop(robot):
+    world, pico = robot
+    frames(world, pico, 0.5, speed_left=53.7, speed_right=53.7)
+    world.advance(1.0, pico.control)  # the core stopped sending
+    x = dog(world)[0]
+    world.advance(0.5, pico.control)
+    assert dog(world)[0] == pytest.approx(x, abs=0.003)
+
+
+def test_leg_bits_set_the_posture_and_brav_starts_on_the_rising_edge(robot):
+    world, pico = robot
+    frames(world, pico, 0.2, legs_back=True)
+    assert pico.status["posture"] == "sitz"
+    frames(world, pico, 0.2, legs_front=True, legs_back=True)
+    assert pico.status["posture"] == "platz"
+    frames(world, pico, 0.2, legs_front=True)
+    assert pico.status["posture"] == "vorderbeine_runter"
+    frames(world, pico, 0.2, brav=True)  # the core sets the bit for a few frames
+    assert pico.status["posture"] == "auf"
+    wag_until = pico._wag_until
+    frames(world, pico, 0.2)
+    frames(world, pico, 0.05, brav=True)
+    assert pico._wag_until > wag_until  # a new 0 -> 1 starts it again
+
+
+def test_frames_do_not_override_the_viewer_until_the_core_changes_something(robot):
+    world, pico = robot
+    frames(world, pico, 0.1)  # the core idles, sending its state
+    pico.handle({"sitz": True})  # a click in the viewer
+    frames(world, pico, 0.2)
+    assert pico.status["posture"] == "sitz"
+    pico.receive(command(seq=9, legs_front=True, legs_back=True))
+    assert pico.status["posture"] == "platz"
+    assert pico.ack_seq == 9
+
+
+def test_head_tilt_in_degrees_from_frames(robot):
+    world, pico = robot
+    tilt = lambda: math.degrees(world.data.actuator("neck_tilt").ctrl[0])
+    frames(world, pico, 1.0, head_tilt=30.0)
+    assert tilt() == pytest.approx(30.0, abs=0.5)
+    frames(world, pico, 1.0, head_tilt=-40.0)  # up: limited by the joint at -35.5
+    assert tilt() == pytest.approx(-35.5, abs=0.5)
+
+
 def test_uart_link_round_trip():
     link = PtyLink(link=None)
     core_end = os.open(link.port, os.O_RDWR | os.O_NOCTTY)
     try:
-        os.write(core_end, b'{"stop":true}\nnot json\n{"sitz":true}\n')
-        assert link.read_messages() == [{"stop": True}, {"sitz": True}]
-        link.send({"type": "odometry", "timestamp": 1.0})
-        assert json.loads(os.read(core_end, 4096)) == {
-            "type": "odometry",
-            "timestamp": 1.0,
-        }
+        sitz = encode_command(command(legs_back=True, seq=1))
+        bad = bytearray(encode_command(command(seq=2)))
+        bad[-1] ^= 0xFF
+        os.write(core_end, b"noise" + sitz[:4])
+        assert link.read_commands() == []
+        os.write(core_end, sitz[4:] + bytes(bad) + encode_command(command(seq=3)))
+        assert [c["seq"] for c in link.read_commands()] == [1, 3]
+        link.send(b"\xa5\x81frame")
+        assert os.read(core_end, 4096) == b"\xa5\x81frame"
     finally:
         os.close(core_end)
         link.close()
 
 
-def test_uart_link_keeps_whole_lines_when_nobody_reads():
+def test_uart_link_keeps_whole_frames_when_nobody_reads(robot):
+    _, pico = robot
     link = PtyLink(link=None)
-    for i in range(5000):  # far more than the pty buffer holds
-        link.send({"type": "odometry", "timestamp": float(i), "padding": "x" * 40})
+    for _ in range(20000):  # far more than the pty buffer holds
+        link.send(pico.telemetry_frame())
     core_end = os.open(link.port, os.O_RDWR | os.O_NOCTTY)
     try:
-        first_line = os.read(core_end, 4096).split(b"\n")[0]
-        assert json.loads(first_line)["type"] == "odometry"
+        data = os.read(core_end, 4096)
+        assert data[:2] == b"\xa5\x81"
+        assert extract_frame(bytearray(data)) is not None
     finally:
         os.close(core_end)
         link.close()

@@ -2,20 +2,25 @@
 
 The simulator opens a pseudo-terminal (pty) and keeps the "master" end. The core opens
 the other end exactly like the real serial port, e.g. ``Uart(port="/tmp/pren-uart-pi")``.
-Messages are one JSON object per line, matching ``JsonUartProtocol`` in dog_core.
+Both directions carry the binary frames of `dog_sim_host.uart_frames`.
 """
 
-import json
 import logging
 import os
 import termios
 import tty
 from pathlib import Path
 
+from dog_sim_host.uart_frames import (
+    TYPE_COMMAND,
+    Command,
+    decode_command,
+    extract_frame,
+)
+
 log = logging.getLogger(__name__)
 
 DEFAULT_LINK = Path("/tmp/pren-uart-pi")
-MAX_LINE = 4096  # same limit as the core's protocol
 
 
 class PtyLink:
@@ -38,38 +43,34 @@ class PtyLink:
             link.unlink(missing_ok=True)
             link.symlink_to(self.port)
         self._buffer = bytearray()
-        self._unsent = bytearray()  # rest of a line the pty only took part of
+        self._unsent = bytearray()  # rest of a frame the pty only took part of
 
-    def read_messages(self) -> list[dict]:
-        """Every complete message received since the last call. Never blocks."""
+    def read_commands(self) -> list[Command]:
+        """Every complete command frame received since the last call. Never blocks.
+
+        Bytes that are not part of a valid frame (bad CRC, unknown type) are skipped.
+        """
         try:
             while chunk := os.read(self._master, 4096):
                 self._buffer += chunk
         except BlockingIOError:
             pass
-        messages = []
-        while (end := self._buffer.find(b"\n")) >= 0:
-            line = bytes(self._buffer[:end])
-            del self._buffer[: end + 1]
-            try:
-                message = json.loads(line)
-                if not isinstance(message, dict):
-                    raise TypeError("not a JSON object")
-                messages.append(message)
-            except (ValueError, TypeError) as error:
-                log.warning("Dropping bad UART line %r: %s", line[:80], error)
-        if len(self._buffer) > MAX_LINE:
-            log.warning("Dropping %d bytes without a newline", len(self._buffer))
-            self._buffer.clear()
-        return messages
+        commands = []
+        while (found := extract_frame(self._buffer)) is not None:
+            frame_type, payload = found
+            if frame_type == TYPE_COMMAND:
+                commands.append(decode_command(payload))
+            else:
+                log.warning("Dropping UART frame of type 0x%02X", frame_type)
+        return commands
 
-    def send(self, message: dict) -> None:
-        """Write one message, always as whole lines on the wire.
+    def send(self, frame: bytes) -> None:
+        """Write one frame, always whole frames on the wire.
 
-        When nobody reads the port the pty buffer fills up. Then the stale lines are
-        thrown away, so a core that connects later starts at a line boundary.
+        When nobody reads the port the pty buffer fills up. Then the stale frames are
+        thrown away, so a core that connects later starts at a frame boundary.
         """
-        self._unsent += (json.dumps(message, separators=(",", ":")) + "\n").encode()
+        self._unsent += frame
         try:
             written = os.write(self._master, self._unsent)
             del self._unsent[:written]

@@ -105,14 +105,15 @@ class Simulator:
         next_telemetry = next_frame = next_camera = next_image = 0.0
         next_webcam = 0.0
         logs_sent = self.logs.last_seq
+        last_command = None
         while True:
-            for message in self.uart.read_messages():
-                uart_log.info("%s", json.dumps(message, separators=(",", ":")))
-                try:
-                    self.pico.handle(message)
-                except (KeyError, ValueError, TypeError) as error:
-                    # The core is untrusted input: a bad command must not stop the world.
-                    log.warning("Pico ignores bad message %s: %r", message, error)
+            for command in self.uart.read_commands():
+                # Frames repeat every 50 ms: log only those that change something.
+                state = {k: v for k, v in command.items() if k != "seq"}
+                if state != last_command:
+                    uart_log.info("%s", json.dumps(state, separators=(",", ":")))
+                    last_command = state
+                self.pico.receive(command)
             behind = time.monotonic() - start - self.world.time
             if behind > MAX_CATCH_UP:
                 start += behind - MAX_CATCH_UP  # drop time we cannot simulate
@@ -124,7 +125,7 @@ class Simulator:
                 next_image = 0.0
                 start = time.monotonic()
             if now >= next_telemetry:
-                self.uart.send(self.pico.telemetry())
+                self.uart.send(self.pico.telemetry_frame())
                 # Keep the rate: schedule from the due time, not from when we got here.
                 next_telemetry = max(next_telemetry + TELEMETRY_PERIOD, now)
             if self.core and now >= next_camera:
