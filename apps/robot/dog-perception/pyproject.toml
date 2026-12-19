@@ -5,6 +5,7 @@ description = "Voice and gesture recognisers."
 requires-python = ">=3.12"
 dependencies = [
     "dog-core",
+    "ncnn>=1.0.20261020", # the object model is an NCNN export; ultralytics does not pull it in
     "pandas>=3.1.0",
 ]
 
