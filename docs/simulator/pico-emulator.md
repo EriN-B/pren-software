@@ -46,7 +46,7 @@ A command frame has 10 bytes and a telemetry frame 11, so both directions togeth
 115200 baud 8N1 carries.
 
 The frame carries no time; the core stamps it on arrival and unwraps the distances. It derives
-the heading from the two distances (clockwise, track width 0.143 m). The core stops trusting its
+the heading from the two distances (clockwise, effective track width 0.163 m: turning in place scrubs, so the robot turns less than with the 0.143 m of the CAD). The core stops trusting its
 home tracking if no telemetry arrives for 1 s. Inside the core the message is routed as type
 `"telemetry"` with `left_distance_m`, `right_distance_m`, `heading_deg`, `ultrasonic_cm`,
 `ack_seq` and `search_button`.

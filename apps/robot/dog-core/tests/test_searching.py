@@ -1,6 +1,5 @@
 """Exercise bone detection dropouts with recorded frames and a fake clock."""
 
-import math
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -86,6 +85,7 @@ def machine_for(*boxes, sonar_mm=None):
         ),
         signal=Mock(),
     )
+
     def subscribe(kind):
         assert kind == "telemetry"
         inboxes.append(Queue())
@@ -149,7 +149,15 @@ def test_close_bone_out_of_view_creeps_on_without_claiming_found(clock):
 
     searching.enter(machine)
 
-    assert [frame for action, frame in commands if action == "drive"] == [1, 2, 3, 4, 5, 6, 7]
+    assert [frame for action, frame in commands if action == "drive"] == [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+    ]
     machine.signal.assert_not_called()
     machine.shared.logger.exception.assert_not_called()
 
@@ -163,7 +171,9 @@ def test_close_bone_lost_too_long_starts_recovery(clock):
 
     searching.enter(machine)
 
-    assert len(rotations) > 1  # initial 180 degree turn, then recovery (backs up first, then scans)
+    assert (
+        len(rotations) > 1
+    )  # initial 180 degree turn, then recovery (backs up first, then scans)
     machine.signal.assert_not_called()
 
 
@@ -292,8 +302,8 @@ def test_sonar_on_a_visible_bone_drives_on_then_found(clock):
     searching.enter(machine)
 
     assert machine.shared.camera.read.call_count == 4
-    # Triggered at 150 mm: drives its horizontal part plus FINAL_APPROACH_M.
-    assert machine.position[0] >= 0.15 * math.cos(math.radians(45)) + searching.FINAL_APPROACH_M
+    # Triggered at 150 mm: drives FINAL_APPROACH_M on, no further.
+    assert machine.position[0] >= searching.FINAL_APPROACH_M
     assert commands[-2:] == [("stop", 4), ("found", None)]
     machine.signal.assert_called_once_with()
     machine.shared.logger.exception.assert_not_called()
@@ -324,4 +334,4 @@ def test_sonar_finds_a_close_bone_the_camera_no_longer_sees(clock):
     searching.enter(machine)
 
     machine.signal.assert_called_once_with()
-    assert machine.position[0] >= 0.13 * math.cos(math.radians(45)) + searching.FINAL_APPROACH_M
+    assert machine.position[0] >= searching.FINAL_APPROACH_M

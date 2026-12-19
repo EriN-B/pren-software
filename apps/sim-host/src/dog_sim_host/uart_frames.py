@@ -158,6 +158,25 @@ def decode_command(payload: bytes) -> Command:
     }
 
 
+POSTURE_NAMES = {
+    (False, False): "auf",
+    (False, True): "sitz",
+    (True, False): "vorderbeine_runter",
+    (True, True): "platz",
+}
+
+
+def describe_command(command: Command) -> str:
+    """One readable log line, e.g. ``L +53.7 R +53.7 rpm, head +0.0°, auf, brav``."""
+    parts = [
+        f"L {command['speed_left']:+.1f} R {command['speed_right']:+.1f} rpm",
+        f"head {command['head_tilt']:+.1f}°",
+        POSTURE_NAMES[(command["legs_front"], command["legs_back"])],
+    ]
+    parts += [name for name in ("brav", "signal_found") if command[name]]
+    return ", ".join(parts)
+
+
 def encode_telemetry(telemetry: Telemetry) -> bytes:
     ultrasonic = telemetry["ultrasonic_mm"]
     payload = TELEMETRY_STRUCT.pack(

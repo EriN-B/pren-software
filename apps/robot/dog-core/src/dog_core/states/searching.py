@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import time
 from queue import Empty, Queue
 from typing import TYPE_CHECKING
@@ -11,7 +10,7 @@ from dog_core.uart import DRIVE_SPEED
 if TYPE_CHECKING:
     from dog_core.machine import PrenMachine
 
-TURN_WAIT_SECONDS = 3.0
+TURN_WAIT_SECONDS = 5.0  # longest wait for the 180 degree turn
 CLOSE_FRAME_FRACTION = 0.75
 CLOSE_BOTTOM_FRACTION = 0.88
 CLOSE_CENTER_TOLERANCE = 0.15
@@ -47,14 +46,15 @@ STEER_SMOOTHING = 0.4
 # 44 mm high bone 120 to 135 mm. The camera alone misses arrival: pushing the bone keeps
 # it in frame. Once the camera has the bone (now, a few frames ago, or it was already
 # close) and the sonar reads SONAR_TRIGGER_MM or less, drive straight on (measured by
-# odometry) the reading's horizontal part plus FINAL_APPROACH_M, so the front wheels or
-# motors touch the bone, then found. The sonar sits ahead of the wheels, as before at the
+# odometry) FINAL_APPROACH_M, so the front wheels or motors touch the bone, then found.
+# Not further: pushing the bone off-centre turns the dog without the encoders noticing,
+# which spoils the way home. The sonar sits ahead of the wheels, as before at the
 # front near the floor, where contact came 30 mm (bone across) to 140 mm (bone
 # lengthwise, between the wheels) after the trigger.
 SONAR_TILT_DEG = 45
 SONAR_TRIGGER_MM = 160
 SONAR_MAX_AGE_SECONDS = 0.5
-FINAL_APPROACH_M = 0.15
+FINAL_APPROACH_M = 0.15  # m driven on after the sonar trigger
 FINAL_APPROACH_SPEED = 7.5  # cm/s
 FINAL_APPROACH_TIMEOUT_SECONDS = 5.0
 
@@ -93,9 +93,7 @@ def _final_approach(machine: PrenMachine, odometry: Queue, target_m: float) -> N
         if driven >= target_m:
             break
     else:
-        log.warning(
-            "Final approach timed out after %.2f m of %.2f m", driven, target_m
-        )
+        log.warning("Final approach timed out after %.2f m of %.2f m", driven, target_m)
     uart.stop()
     log.info("Final approach done (%.3f m)", driven)
 
@@ -128,7 +126,9 @@ def _build_recovery_plan(
         plan.append(("backup", RECOVERY_REVERSE_SPEED, RECOVERY_BACKUP_FRAMES))
     # First turn toward the side where the bone was last seen, then sweep the opposite side.
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
-    plan.append(("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
+    plan.append(
+        ("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES)
+    )
     plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
     plan.append(("creep", RECOVERY_CREEP_SPEED, RECOVERY_CREEP_FRAMES))
     return plan
@@ -181,7 +181,9 @@ def enter(machine: PrenMachine) -> None:
                 "No odometry; turning 180 degrees and searching from the start"
             )
             machine.shared.uart.rotate(180)
-            time.sleep(TURN_WAIT_SECONDS)
+            deadline = time.monotonic() + TURN_WAIT_SECONDS
+            while machine.shared.uart.turning and time.monotonic() < deadline:
+                time.sleep(0.05)
         machine.shared.uart.stop()
 
         while True:
@@ -223,8 +225,7 @@ def enter(machine: PrenMachine) -> None:
                 and sonar_mm is not None
                 and sonar_mm <= SONAR_TRIGGER_MM
             ):
-                ahead_m = sonar_mm / 1000 * math.cos(math.radians(SONAR_TILT_DEG))
-                target_m = ahead_m + FINAL_APPROACH_M
+                target_m = FINAL_APPROACH_M
                 machine.shared.logger.info(
                     "Sonar sees the bone at %d mm; driving %.0f mm on to touch it",
                     sonar_mm,

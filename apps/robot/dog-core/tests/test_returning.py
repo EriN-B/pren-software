@@ -29,6 +29,7 @@ class Robot:
         self.uart.rotate.side_effect = self.rotate
         self.uart.drive.side_effect = self.drive
         self.uart.require_odometry.side_effect = self.require_odometry
+        type(self.uart).turning = property(lambda _: self.turn_target is not None)
         self.machine = SimpleNamespace(
             shared=SimpleNamespace(odometry=self.path, uart=self.uart, logger=Mock()),
             returned=Mock(side_effect=lambda: self.commands.append(("returned",))),
@@ -86,6 +87,8 @@ class Robot:
                 turn = max(
                     -60 * elapsed, min(60 * elapsed, self.turn_target - self.yaw)
                 )
+                if turn == self.turn_target - self.yaw:
+                    self.turn_target = None  # arrived, like Uart.turning
             else:
                 distance = self.speed / 100 * elapsed  # cm/s -> m
                 turn = self.angle * 2 * elapsed

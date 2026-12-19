@@ -254,9 +254,9 @@ LEGS = {"legs_front": False, "legs_back": False}
 @pytest.mark.parametrize(
     ("method", "arguments", "expected"),
     [
-        ("drive", (7.5, -30), {"speed_left": 14.6, "speed_right": 21.2}),
+        ("drive", (7.5, -30), {"speed_left": 14.2, "speed_right": 21.6}),
         ("drive", (22.5, 0), {"speed_left": 53.7, "speed_right": 53.7}),
-        ("drive", (22.5, 15), {"speed_left": 58.2, "speed_right": 49.2}),
+        ("drive", (22.5, 15), {"speed_left": 58.9, "speed_right": 48.5}),
         ("drive", (-22.5, 0), {"speed_left": -53.7, "speed_right": -53.7}),
         ("drive", (0,), IDLE),
         ("stop", (), IDLE),
@@ -361,6 +361,7 @@ def test_rotate_turns_the_wheels_until_the_encoders_report_the_heading(serial_pa
         os.write(master, telemetry(0))
         telemetries.get(timeout=1)
         uart.rotate(90)
+        assert uart.turning
         time.sleep(0.12)
         turning = frames(drain.data())[-1]
         # Clockwise: left wheel forwards, right wheel backwards, at 90 degrees/s.
@@ -378,6 +379,36 @@ def test_rotate_turns_the_wheels_until_the_encoders_report_the_heading(serial_pa
         time.sleep(0.12)
         done = frames(drain.data())[-1]
         assert done["speed_left"] == done["speed_right"] == 0
+        assert not uart.turning
+
+
+def test_rotate_180_keeps_its_direction(serial_pair):
+    master, _, uart = serial_pair
+    half = math.pi * TRACK_WIDTH * 1000  # mm the left wheel leads for 180 degrees
+
+    def telemetry(lead_mm):
+        return encode_telemetry(
+            {
+                "dist_left_mm": round(lead_mm / 2),
+                "dist_right_mm": round(-lead_mm / 2),
+                "ultrasonic_mm": None,
+                "ack_seq": 0,
+                "search_button": False,
+            }
+        )
+
+    with uart, MasterDrain(master) as drain:
+        telemetries = uart.subscribe("telemetry")
+        uart.start_receiving()
+        os.write(master, telemetry(0))
+        telemetries.get(timeout=1)
+        uart.rotate(180)
+        # Halfway and past the wrap at 180 degrees: still clockwise, not back.
+        for lead in (half * 0.5, half * 0.95):
+            os.write(master, telemetry(lead))
+            telemetries.get(timeout=1)
+            time.sleep(0.12)
+            assert frames(drain.data())[-1]["speed_left"] > 0
 
 
 @pytest.mark.parametrize(

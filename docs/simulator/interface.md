@@ -19,8 +19,9 @@ It replaces three earlier variants:
   `left_distance_m` and `heading_deg`).
 
 The binary protocol carries no IMU heading: the core derives the heading from the two wheel
-distances. In the simulator a turn in place measured by the encoders ends up about 10 to 15 %
-short of the true turn, because the wheels scrub. The real robot will show its own error.
+distances. Turning in place scrubs, so the core uses an effective track width of 0.163 m
+instead of the CAD's 0.143 m; with it, turns in the simulator land within about 2 degrees. The
+real robot needs its own value (`TRACK_WIDTH` in `dog_core/uart.py`).
 
 ## Open questions, tried in the simulator
 

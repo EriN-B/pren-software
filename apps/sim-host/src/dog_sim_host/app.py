@@ -31,6 +31,7 @@ from dog_sim_host.core_adapters import FRAME_RATE, HEIGHT, WIDTH, project
 from dog_sim_host.core_runner import CoreRunner
 from dog_sim_host.log_buffer import LogBuffer
 from dog_sim_host.pico import PicoFirmware
+from dog_sim_host.uart_frames import describe_command
 from dog_sim_host.uart_link import DEFAULT_LINK, PtyLink
 from dog_sim_host.world import DETECTABLE, SCENE_PATH, World
 
@@ -111,7 +112,7 @@ class Simulator:
                 # Frames repeat every 50 ms: log only those that change something.
                 state = {k: v for k, v in command.items() if k != "seq"}
                 if state != last_command:
-                    uart_log.info("%s", json.dumps(state, separators=(",", ":")))
+                    uart_log.info("Pico received: %s", describe_command(command))
                     last_command = state
                 self.pico.receive(command)
             behind = time.monotonic() - start - self.world.time

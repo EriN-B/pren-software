@@ -9,8 +9,8 @@ from dog_core.uart import DRIVE_SPEED
 if TYPE_CHECKING:
     from dog_core.machine import PrenMachine
 
-POSITION_TOLERANCE = 0.03  # metres
-HEADING_TOLERANCE = 5.0  # degrees
+POSITION_TOLERANCE = 0.01  # metres
+HEADING_TOLERANCE = 1.0  # degrees
 TURN_THRESHOLD = 30.0  # turn in place above this heading error
 TURN_TIMEOUT = 5.0  # seconds
 PROGRESS_TIMEOUT = 8.0  # seconds without approaching home
@@ -87,7 +87,9 @@ def gap_point(home, distance: float) -> tuple[float, float]:
 def gap_waypoints(home, pose) -> list[tuple[float, float]]:
     """Waypoints that lead from the search sector straight through the cone gap."""
     heading = math.radians(home.heading)
-    behind = -((pose.x - home.x) * math.cos(heading) + (pose.y - home.y) * math.sin(heading))
+    behind = -(
+        (pose.x - home.x) * math.cos(heading) + (pose.y - home.y) * math.sin(heading)
+    )
     if behind <= GAP_SKIP_DISTANCE:
         return []
     waypoints = [gap_point(home, SEARCH_POINT_DISTANCE)]
@@ -136,9 +138,7 @@ def drive_to(
             return
 
         if turn_target is not None:
-            remaining = (turn_target - pose.heading + 180) % 360 - 180
-            if abs(remaining) <= HEADING_TOLERANCE:
-                machine.shared.uart.stop()
+            if not machine.shared.uart.turning:  # the UART stops at the target
                 turn_target = None
                 last_progress = now
             elif now - turn_started >= TURN_TIMEOUT:

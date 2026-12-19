@@ -19,20 +19,27 @@ from dog_core.uart_protocol import (
     BinaryUartProtocol,
     Command,
     UartProtocol,
+    describe_command,
 )
 
 DRIVE_SPEED = 22.5  # cm/s, 2.5 x 9 cm/s
 
 # Robot geometry (CAD, same as the simulator's dog.xml).
 WHEEL_DIAMETER = 0.08  # m, driven front wheels
-TRACK_WIDTH = 0.143  # m, between the two driven wheels
+# Effective track width for heading and turns, not the 0.143 m between the wheels in
+# the CAD: when turning in place the rear omni wheels and the wheel contact scrub, so
+# the robot turns less than the wheel distances say. 0.163 m is measured in the
+# simulator (rotate(90) and rotate(170) land within 1 degree); calibrate it on the
+# real robot with rotate(180) and measure the real angle: new = old * encoder / real.
+TRACK_WIDTH = 0.163  # m
 WHEELBASE = 0.227  # m, driven axle to the rear omni wheels
 
 SEND_PERIOD = 0.05  # s; the Pico stops the wheels after 0.5 s without a frame
 DRIVE_TIMEOUT = 0.5  # s; drive() must be renewed, else the wheels stop
 TRIGGER_FRAMES = 4  # frames a brav / signal_found bit stays set (0 -> 1 starts it)
 TURN_RATE = math.radians(90)  # rad/s for rotate()
-TURN_TOLERANCE = 2.0  # degrees; rotate() is done within this
+TURN_TOLERANCE = 0.5  # degrees; rotate() is done within this
+TURN_MIN_RATE = math.radians(15)  # rad/s; slower, the wheels stall before the target
 TURN_TIMEOUT = 10.0  # s; a turn that does not finish stops the wheels
 MAX_STEER = 80.0  # degrees; steering angles are limited to this
 
@@ -120,10 +127,12 @@ class Uart:
         }
         self._drive: tuple[float, float] | None = None  # wheel speeds in m/s
         self._drive_until = 0.0
-        self._turn_target: float | None = None  # encoder heading, clockwise degrees
+        # Unwrapped encoder heading to reach, clockwise degrees; keeps the turn's sign.
+        self._turn_target: float | None = None
         self._turn_until = 0.0
         self._triggers = {"brav": 0, "signal_found": 0}  # frames left with bit set
-        self._heading: float | None = None  # latest encoder heading, degrees
+        self._heading: float | None = None  # latest encoder heading, unwrapped degrees
+        self._logged: Command | None = None  # last command logged at INFO
         self._sender: Thread | None = None
         self._sender_stop = Event()
 
@@ -254,7 +263,7 @@ class Uart:
         left = raw["left_mm"] / 1000
         right = raw["right_mm"] / 1000
         # Differential drive: the left wheel ahead of the right one turns clockwise.
-        heading = math.degrees((left - right) / TRACK_WIDTH) % 360
+        heading = math.degrees((left - right) / TRACK_WIDTH)
         self._heading = heading
         self._steer_turn(heading)
         return {
@@ -262,7 +271,7 @@ class Uart:
             "timestamp": time.monotonic(),
             "left_distance_m": left,
             "right_distance_m": right,
-            "heading_deg": heading,
+            "heading_deg": heading % 360,
             "ultrasonic_cm": raw["ultrasonic_cm"],
             "ack_seq": raw["ack_seq"],
             "search_button": raw["search_button"],
@@ -273,7 +282,7 @@ class Uart:
         with self._write_lock:
             if self._turn_target is None:
                 return
-            error = (self._turn_target - heading + 180) % 360 - 180
+            error = self._turn_target - heading
             if abs(error) <= TURN_TOLERANCE or time.monotonic() >= self._turn_until:
                 if abs(error) > TURN_TOLERANCE:
                     self._log.warning("Turn stopped %.1f degrees short", error)
@@ -282,8 +291,8 @@ class Uart:
 
     def _turn_speeds(self) -> tuple[float, float]:
         """Wheel speeds in m/s for the running turn, as the encoders report it."""
-        error = (self._turn_target - self._heading + 180) % 360 - 180
-        rate = min(TURN_RATE, math.radians(abs(error)) * 3)
+        error = self._turn_target - self._heading
+        rate = max(TURN_MIN_RATE, min(TURN_RATE, math.radians(abs(error)) * 3))
         wheel = math.copysign(rate * TRACK_WIDTH / 2, error)
         return wheel, -wheel
 
@@ -306,6 +315,11 @@ class Uart:
                 command[name] = frames > 0
                 self._triggers[name] = max(0, frames - 1)
             command["seq"] = (command["seq"] + 1) % 256
+            # Frames repeat every 50 ms: log only those that change something.
+            content = {k: v for k, v in command.items() if k != "seq"}
+            if content != self._logged:
+                self._logged = content
+                self._log.info("UART send: %s", describe_command(command))
             self._write(self._protocol.encode_command(command))
 
     def _send_loop(self) -> None:
@@ -429,9 +443,14 @@ class Uart:
                 raise RuntimeError("No telemetry yet; cannot measure a turn")
             self._update(
                 _drive=None,
-                _turn_target=(self._heading + degrees) % 360,
+                _turn_target=self._heading + degrees,
                 _turn_until=time.monotonic() + TURN_TIMEOUT,
             )
+
+    @property
+    def turning(self) -> bool:
+        """True while a `rotate()` has not reached its heading yet."""
+        return self._turn_target is not None
 
     def drive(self, speed: float, angle: float = 0.0) -> None:
         """Request driving at a speed in cm/s with a steering angle.
@@ -534,12 +553,12 @@ class Uart:
                         break
             finally:
                 # Log raw bytes safely, including partial reads and empty timeouts.
-                self._log.info(
-                    "UART read %s: received %d/%d bytes; payload=%r",
+                self._log.debug(
+                    "UART read %s: received %d/%d bytes: %s",
                     self._port,
                     len(data),
                     size,
-                    bytes(data),
+                    bytes(data).hex(" "),
                 )
             return bytes(data)
 
@@ -573,12 +592,12 @@ class Uart:
                     if sent < len(payload) and time.monotonic() >= deadline:
                         raise TimeoutError(f"UART write timed out after {sent} bytes")
             finally:
-                self._log.info(
-                    "UART write %s: queued %d/%d bytes; payload=%r",
+                self._log.debug(
+                    "UART write %s: queued %d/%d bytes: %s",
                     self._port,
                     sent,
                     len(payload),
-                    payload_bytes,
+                    payload_bytes.hex(" "),
                 )
             return sent
 

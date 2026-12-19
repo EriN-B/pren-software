@@ -91,3 +91,10 @@ def test_decoder_reads_the_search_button():
     )
     message = protocol.decode_message(protocol.extract_message(bytearray(frame)))
     assert message["search_button"] is True
+
+
+def test_commands_are_logged_readably():
+    from dog_core.uart_protocol import describe_command
+
+    command = {**STRAIGHT, "head_tilt": -12.5, "legs_back": True, "brav": True}
+    assert describe_command(command) == "L +53.7 R +53.7 rpm, head -12.5°, sitz, brav"
