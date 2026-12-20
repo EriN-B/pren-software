@@ -20,6 +20,7 @@ class Robot:
         self.speed = self.angle = 0.0
         self.turn_target = None
         self.stalled = False
+        self.turn_rate = 60  # degrees per second
         self.lose_odometry_at = math.inf
         self.commands = []
         self.positions = []
@@ -85,7 +86,8 @@ class Robot:
         if not self.stalled:
             if self.turn_target is not None:
                 turn = max(
-                    -60 * elapsed, min(60 * elapsed, self.turn_target - self.yaw)
+                    -self.turn_rate * elapsed,
+                    min(self.turn_rate * elapsed, self.turn_target - self.yaw),
                 )
                 if turn == self.turn_target - self.yaw:
                     self.turn_target = None  # arrived, like Uart.turning
@@ -255,6 +257,33 @@ def test_fresh_but_stationary_odometry_times_out(monkeypatch, turn_first):
     else:
         robot.uart.rotate.assert_not_called()
         robot.uart.drive.assert_called()
+
+
+def test_slow_turn_may_take_as_long_as_it_needs(monkeypatch):
+    robot = Robot(monkeypatch)
+    robot.turn_rate = 10  # 18 s for half a turn
+    started = robot.now
+
+    returning.drive_to(robot.machine, robot.path, (-0.75, 0.0))
+
+    assert robot.now - started > 18
+    assert robot.path.pose.x == pytest.approx(-0.75, abs=0.02)
+
+
+def test_turn_that_stalls_halfway_is_aborted(monkeypatch):
+    robot = Robot(monkeypatch)
+    robot.turn_rate = 45
+    step = robot.step
+
+    def block_after_two_seconds(elapsed):
+        robot.stalled = robot.now >= 2
+        step(elapsed)
+
+    returning.time.sleep = block_after_two_seconds
+    with pytest.raises(TimeoutError, match="stalled"):
+        returning.drive_to(robot.machine, robot.path, (-0.75, 0.0))
+
+    assert robot.now < 2 + returning.TURN_STALL_TIMEOUT + 0.5
 
 
 def test_stalled_back_up_times_out_without_turning(monkeypatch):

@@ -40,7 +40,8 @@ TRIGGER_FRAMES = 4  # frames a brav / signal_found bit stays set (0 -> 1 starts 
 TURN_RATE = math.radians(90)  # rad/s for rotate()
 TURN_TOLERANCE = 0.5  # degrees; rotate() is done within this
 TURN_MIN_RATE = math.radians(15)  # rad/s; slower, the wheels stall before the target
-TURN_TIMEOUT = 10.0  # s; a turn that does not finish stops the wheels
+TURN_PROGRESS = 1.0  # degrees closer to the target that count as progress
+TURN_STALL_TIMEOUT = 3.0  # s; a turn without progress for this long stops the wheels
 MAX_STEER = 80.0  # degrees; steering angles are limited to this
 
 #: Leg bits per posture: (legs_front, legs_back).
@@ -129,7 +130,8 @@ class Uart:
         self._drive_until = 0.0
         # Unwrapped encoder heading to reach, clockwise degrees; keeps the turn's sign.
         self._turn_target: float | None = None
-        self._turn_until = 0.0
+        self._turn_remaining = 0.0  # smallest angle to the target so far, degrees
+        self._turn_progress = 0.0  # when _turn_remaining last shrank
         self._triggers = {"brav": 0, "signal_found": 0}  # frames left with bit set
         self._heading: float | None = None  # latest encoder heading, unwrapped degrees
         self._logged: Command | None = None  # last command logged at INFO
@@ -283,7 +285,12 @@ class Uart:
             if self._turn_target is None:
                 return
             error = self._turn_target - heading
-            if abs(error) <= TURN_TOLERANCE or time.monotonic() >= self._turn_until:
+            now = time.monotonic()
+            if abs(error) <= self._turn_remaining - TURN_PROGRESS:
+                self._turn_remaining = abs(error)
+                self._turn_progress = now
+            stalled = now - self._turn_progress >= TURN_STALL_TIMEOUT
+            if abs(error) <= TURN_TOLERANCE or stalled:
                 if abs(error) > TURN_TOLERANCE:
                     self._log.warning("Turn stopped %.1f degrees short", error)
                 self._turn_target = None
@@ -444,7 +451,8 @@ class Uart:
             self._update(
                 _drive=None,
                 _turn_target=self._heading + degrees,
-                _turn_until=time.monotonic() + TURN_TIMEOUT,
+                _turn_remaining=abs(degrees),
+                _turn_progress=time.monotonic(),
             )
 
     @property

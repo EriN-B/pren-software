@@ -4,7 +4,7 @@ import math
 import time
 from typing import TYPE_CHECKING
 
-from dog_core.uart import DRIVE_SPEED
+from dog_core.uart import DRIVE_SPEED, TURN_PROGRESS
 
 if TYPE_CHECKING:
     from dog_core.machine import PrenMachine
@@ -12,7 +12,9 @@ if TYPE_CHECKING:
 POSITION_TOLERANCE = 0.01  # metres
 HEADING_TOLERANCE = 1.0  # degrees
 TURN_THRESHOLD = 30.0  # turn in place above this heading error
-TURN_TIMEOUT = 5.0  # seconds
+# A turn may take as long as it needs while it keeps getting closer to its target.
+# Must stay below uart.TURN_STALL_TIMEOUT, so that the state fails before the UART gives up.
+TURN_STALL_TIMEOUT = 2.0  # seconds without TURN_PROGRESS
 PROGRESS_TIMEOUT = 8.0  # seconds without approaching home
 MAX_SPEED = DRIVE_SPEED
 MIN_SPEED = 7.5  # cm/s
@@ -111,7 +113,8 @@ def drive_to(
     best_distance = math.inf
     last_progress = time.monotonic()
     turn_target = None
-    turn_started = 0.0
+    turn_remaining = math.inf  # smallest angle to the turn's target so far
+    turn_progress = 0.0  # when turn_remaining last shrank
 
     while True:
         machine.shared.uart.require_odometry()
@@ -128,7 +131,7 @@ def drive_to(
             if distance < best_distance - 0.005:
                 best_distance = distance
                 last_progress = now
-            if now - last_progress >= PROGRESS_TIMEOUT:
+            if turn_target is None and now - last_progress >= PROGRESS_TIMEOUT:
                 raise TimeoutError("No progress towards the target")
             desired_heading = math.degrees(
                 math.atan2(target_y - pose.y, target_x - pose.x)
@@ -138,11 +141,15 @@ def drive_to(
             return
 
         if turn_target is not None:
+            remaining = abs((turn_target - pose.heading + 180) % 360 - 180)
+            if remaining <= turn_remaining - TURN_PROGRESS:
+                turn_remaining = remaining
+                turn_progress = now
             if not machine.shared.uart.turning:  # the UART stops at the target
                 turn_target = None
                 last_progress = now
-            elif now - turn_started >= TURN_TIMEOUT:
-                raise TimeoutError("Turn did not reach its target heading")
+            elif now - turn_progress >= TURN_STALL_TIMEOUT:
+                raise TimeoutError("Turn stalled before its target heading")
             else:
                 time.sleep(CONTROL_INTERVAL)
                 continue
@@ -151,7 +158,8 @@ def drive_to(
             machine.shared.logger.info("Turning %.1f degrees", heading_error)
             machine.shared.uart.rotate(heading_error)
             turn_target = desired_heading
-            turn_started = now
+            turn_remaining = abs(heading_error)
+            turn_progress = now
         else:
             speed = max(MIN_SPEED, min(MAX_SPEED, distance * 200))  # m -> cm/s
             angle = max(-TURN_THRESHOLD, min(TURN_THRESHOLD, heading_error))

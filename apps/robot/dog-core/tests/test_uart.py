@@ -21,7 +21,14 @@ from dog_core.states import (
     platz,
     sitz,
 )
-from dog_core.uart import POSTURES, TRACK_WIDTH, TURN_RATE, Uart, rpm
+from dog_core.uart import (
+    POSTURES,
+    TRACK_WIDTH,
+    TURN_RATE,
+    TURN_STALL_TIMEOUT,
+    Uart,
+    rpm,
+)
 from dog_core.uart_protocol import decode_command, encode_telemetry, extract_frame
 
 
@@ -409,6 +416,23 @@ def test_rotate_180_keeps_its_direction(serial_pair):
             telemetries.get(timeout=1)
             time.sleep(0.12)
             assert frames(drain.data())[-1]["speed_left"] > 0
+
+
+def test_turn_stops_only_without_progress(serial_pair):
+    master, _, uart = serial_pair
+    now = [100.0]
+    clock = patch("dog_core.uart.time.monotonic", lambda: now[0])
+    with uart, MasterDrain(master), clock:
+        uart._heading = 0.0
+        uart.rotate(180)
+        # Slow but steady: far longer than the stall timeout in total.
+        for heading in range(0, 60, 2):
+            now[0] += 1.0
+            uart._steer_turn(float(heading))
+            assert uart.turning
+        now[0] += TURN_STALL_TIMEOUT + 0.1
+        uart._steer_turn(58.3)  # less than TURN_PROGRESS further
+        assert not uart.turning
 
 
 @pytest.mark.parametrize(
