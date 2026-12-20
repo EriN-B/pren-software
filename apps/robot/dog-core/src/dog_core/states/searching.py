@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from queue import Empty, Queue
 from typing import TYPE_CHECKING
@@ -14,11 +15,13 @@ TURN_WAIT_SECONDS = 5.0  # longest wait for the 180 degree turn
 CLOSE_FRAME_FRACTION = 0.75
 CLOSE_BOTTOM_FRACTION = 0.88
 CLOSE_CENTER_TOLERANCE = 0.15
+# The loop runs as fast as the detector, which differs between the Pi and a laptop, so
+# waiting times are in seconds, never in frames.
 # Keep the last drive command through brief detection dropouts.
-LOST_BONE_STOP_FRAMES = 6
-# A close bone drops below the snout camera: creep straight on for at most this many
-# frames, so the sonar can reach it, before searching for it again.
-CLOSE_BLIND_FRAMES = 30
+LOST_BONE_STOP_SECONDS = 0.7
+# A close bone drops below the snout camera: creep straight on for at most this long,
+# so the sonar can reach it, before searching for it again.
+CLOSE_BLIND_SECONDS = 3.5
 
 # Head tilt tracking (positive degrees tilt the head down).
 HEAD_TILT_MIN_DEG = -20.0
@@ -28,18 +31,20 @@ HEAD_TILT_GAIN_DEG = 18.0
 HEAD_TILT_MAX_STEP_DEG = 6.0
 CLOSE_TILT_DEG = 32.0
 
-# Active recovery after the bone has been lost past LOST_BONE_STOP_FRAMES.
+# Active recovery after the bone has been lost past LOST_BONE_STOP_SECONDS.
 RECOVERY_TIMEOUT_SECONDS = 15.0
-RECOVERY_BACKUP_FRAMES = 10
+RECOVERY_BACKUP_SECONDS = 1.2
 RECOVERY_TURN_DEG = 20.0
-RECOVERY_TURN_WAIT_FRAMES = 8
-RECOVERY_CREEP_FRAMES = 15
+RECOVERY_TURN_WAIT_SECONDS = 1.0
+RECOVERY_CREEP_SECONDS = 1.8
 RECOVERY_REVERSE_SPEED = -7.5  # cm/s
 RECOVERY_CREEP_SPEED = 7.5  # cm/s
 
 # Steering follows the bone box through a low-pass filter, so detection noise does not
-# make the dog zigzag: each frame moves the angle this fraction towards the new target.
-STEER_SMOOTHING = 0.4
+# make the dog zigzag: after this time the angle has moved 63 % towards the new target.
+STEER_TIME_CONSTANT_SECONDS = 0.23
+# A slow frame (the first detection loads the model) must not jump to the full angle.
+STEER_MAX_STEP_SECONDS = 0.3
 
 # Arrival by the ultrasonic sensor in the chest, about 13 cm up and tilted SONAR_TILT_DEG
 # down: on a bare floor it reads about 185 mm (the floor about 13 cm ahead), on the 38 to
@@ -118,19 +123,19 @@ def _update_head_tilt(current_deg: float, center_y: float) -> float | None:
 
 def _build_recovery_plan(
     last_error: float, last_center_y: float, head_tilt_deg: float
-) -> list[tuple[str, float, int]]:
-    """Build a repeating sequence of (action, value, duration_frames) to reacquire the bone."""
+) -> list[tuple[str, float, float]]:
+    """Build a repeating sequence of (action, value, seconds) to reacquire the bone."""
     direction = 1.0 if last_error >= 0 else -1.0
-    plan: list[tuple[str, float, int]] = []
+    plan: list[tuple[str, float, float]] = []
     if head_tilt_deg > 10.0 or last_center_y >= 0.60:
-        plan.append(("backup", RECOVERY_REVERSE_SPEED, RECOVERY_BACKUP_FRAMES))
+        plan.append(("backup", RECOVERY_REVERSE_SPEED, RECOVERY_BACKUP_SECONDS))
     # First turn toward the side where the bone was last seen, then sweep the opposite side.
-    plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
+    plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_SECONDS))
     plan.append(
-        ("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES)
+        ("rotate", -2.0 * direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_SECONDS)
     )
-    plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_FRAMES))
-    plan.append(("creep", RECOVERY_CREEP_SPEED, RECOVERY_CREEP_FRAMES))
+    plan.append(("rotate", direction * RECOVERY_TURN_DEG, RECOVERY_TURN_WAIT_SECONDS))
+    plan.append(("creep", RECOVERY_CREEP_SPEED, RECOVERY_CREEP_SECONDS))
     return plan
 
 
@@ -141,14 +146,15 @@ def enter(machine: PrenMachine) -> None:
     previous_center_y = None
     downward_movements = 0
     bone_close = False
-    missing_frames = 0
+    bone_at = 0.0  # when the bone was last seen
+    bone_missing = False
     head_tilt_deg = 0.0
     last_error = 0.0
     last_center_y = 0.5
     recovery_started: float | None = None
-    recovery_plan: list[tuple[str, float, int]] = []
+    recovery_plan: list[tuple[str, float, float]] = []
     recovery_index = 0
-    recovery_phase_frames = 0
+    recovery_phase_started: float | None = None
     steer_deg = 0.0
     sonar_mm: int | None = None
     sonar_at = 0.0
@@ -185,6 +191,7 @@ def enter(machine: PrenMachine) -> None:
             while machine.shared.uart.turning and time.monotonic() < deadline:
                 time.sleep(0.05)
         machine.shared.uart.stop()
+        frame_at = time.monotonic()
 
         while True:
             if creep_started is not None and time.monotonic() - creep_started >= 8:
@@ -210,6 +217,10 @@ def enter(machine: PrenMachine) -> None:
                 machine.shared.logger.info("No bone found after 8 seconds; stopping")
                 return
 
+            now = time.monotonic()
+            frame_seconds, frame_at = now - frame_at, now
+            missing_seconds = 0.0 if boxes else now - bone_at
+
             measurement = _drain(sonar)
             if measurement is not None:
                 sonar_cm = measurement.get("ultrasonic_cm")
@@ -217,7 +228,7 @@ def enter(machine: PrenMachine) -> None:
                 sonar_at = time.monotonic()
             sonar_fresh = time.monotonic() - sonar_at <= SONAR_MAX_AGE_SECONDS
             bone_recent = bool(boxes) or (
-                bone_seen and (bone_close or missing_frames < LOST_BONE_STOP_FRAMES)
+                bone_seen and (bone_close or missing_seconds < LOST_BONE_STOP_SECONDS)
             )
             if (
                 bone_recent
@@ -236,9 +247,9 @@ def enter(machine: PrenMachine) -> None:
 
             if not boxes:
                 if bone_seen:
-                    missing_frames += 1
+                    bone_missing = True
                     if bone_close:
-                        if missing_frames <= CLOSE_BLIND_FRAMES:
+                        if missing_seconds <= CLOSE_BLIND_SECONDS:
                             # Renew every frame: the Pico stops after its drive timeout.
                             machine.shared.uart.drive(FINAL_APPROACH_SPEED, 0.0)
                         else:
@@ -247,20 +258,19 @@ def enter(machine: PrenMachine) -> None:
                                 "Sonar did not reach the close bone; searching again"
                             )
                             bone_close = False
-                    elif missing_frames == LOST_BONE_STOP_FRAMES:
-                        machine.shared.uart.stop()
-                        machine.shared.logger.info(
-                            "Bone missing for %d frames; stopping", missing_frames
-                        )
-                    if not bone_close and missing_frames > LOST_BONE_STOP_FRAMES:
-                        now = time.monotonic()
+                    if not bone_close and missing_seconds >= LOST_BONE_STOP_SECONDS:
                         if recovery_started is None:
+                            machine.shared.uart.stop()
+                            machine.shared.logger.info(
+                                "Bone missing for %.1f seconds; stopping",
+                                missing_seconds,
+                            )
                             recovery_started = now
                             recovery_plan = _build_recovery_plan(
                                 last_error, last_center_y, head_tilt_deg
                             )
                             recovery_index = 0
-                            recovery_phase_frames = 0
+                            recovery_phase_started = None
                             machine.shared.logger.info(
                                 "Starting bone recovery (last_error=%.2f, last_center_y=%.2f, head_tilt=%.1f)",
                                 last_error,
@@ -275,7 +285,20 @@ def enter(machine: PrenMachine) -> None:
                             return
 
                         action, value, duration = recovery_plan[recovery_index]
-                        if recovery_phase_frames == 0:
+                        if (
+                            recovery_phase_started is not None
+                            and now - recovery_phase_started >= duration
+                        ):
+                            recovery_phase_started = None
+                            recovery_index = (recovery_index + 1) % len(recovery_plan)
+                            # Skip initial backup on subsequent sweep cycles.
+                            if recovery_plan[recovery_index][0] == "backup":
+                                recovery_index = (recovery_index + 1) % len(
+                                    recovery_plan
+                                )
+                            action, value, duration = recovery_plan[recovery_index]
+                        if recovery_phase_started is None:
+                            recovery_phase_started = now
                             if action == "backup":
                                 new_tilt = round(max(0.0, head_tilt_deg - 10.0), 1)
                                 if new_tilt != head_tilt_deg:
@@ -301,23 +324,12 @@ def enter(machine: PrenMachine) -> None:
                         elif action in ("backup", "creep"):
                             # Renew drive command before Pico's DRIVE_TIMEOUT expires.
                             machine.shared.uart.drive(value, 0.0)
-
-                        recovery_phase_frames += 1
-                        if recovery_phase_frames >= duration:
-                            recovery_phase_frames = 0
-                            recovery_index = (recovery_index + 1) % len(recovery_plan)
-                            # Skip initial backup on subsequent sweep cycles.
-                            if recovery_plan[recovery_index][0] == "backup":
-                                recovery_index = (recovery_index + 1) % len(
-                                    recovery_plan
-                                )
                 else:
                     if creep_started is None:
                         machine.shared.logger.info("No bone visible; creeping forward")
                         creep_started = time.monotonic()
                     # Renew every frame: the Pico stops after its drive timeout.
                     machine.shared.uart.drive(RECOVERY_CREEP_SPEED, 0.0)
-                time.sleep(0.1)
                 continue
 
             bone_seen = True
@@ -327,12 +339,13 @@ def enter(machine: PrenMachine) -> None:
                 recovery_started = None
                 recovery_plan = []
                 recovery_index = 0
-                recovery_phase_frames = 0
-            if missing_frames:
+                recovery_phase_started = None
+            if bone_missing:
                 # Reacquisition starts a fresh movement history.
                 previous_center_y = None
                 downward_movements = 0
-            missing_frames = 0
+            bone_missing = False
+            bone_at = now
             box, _ = max(zip(boxes, confidences), key=lambda detection: detection[1])
             x1, y1, x2, y2 = box
             height, width = frame.shape[:2]
@@ -379,10 +392,11 @@ def enter(machine: PrenMachine) -> None:
             previous_center_y = center_y
 
             target = 0.0 if abs(error) <= 0.08 else max(-25.0, min(25.0, error * 22.0))
-            steer_deg += STEER_SMOOTHING * (target - steer_deg)
+            step = min(frame_seconds, STEER_MAX_STEP_SECONDS)
+            smoothing = 1 - math.exp(-step / STEER_TIME_CONSTANT_SECONDS)
+            steer_deg += smoothing * (target - steer_deg)
             speed = max(RECOVERY_CREEP_SPEED, DRIVE_SPEED * (1 - (x2 - x1) / width))
             machine.shared.uart.drive(speed, round(steer_deg, 1))
-            time.sleep(0.1)
     except Exception:
         machine.shared.logger.exception("Search failed")
         return

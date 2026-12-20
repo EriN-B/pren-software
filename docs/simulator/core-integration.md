@@ -94,7 +94,7 @@ detector needs training images on this floor; that is perception work, not simul
 **One missed frame stops the search *(fixed on `develop`, `faf728e`)*.** Originally,
 `searching` stopped the dog whenever the bone was missing in a frame, and if it stayed missing
 before counting as close, the state sent `stop` forever because its timeout only ran before the
-bone was first seen. On `develop`, `searching` now bridges brief dropouts (`LOST_BONE_STOP_FRAMES = 6`),
+bone was first seen. On `develop`, `searching` now bridges brief dropouts (`LOST_BONE_STOP_SECONDS = 0.7`),
 tracks the bone vertically with `head_tilt`, and runs a 15 s recovery sequence (backup, left/right
 sweeps, slow creep) if the bone is lost.
 

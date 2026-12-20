@@ -8,6 +8,7 @@ import pytest
 from dog_core.states import searching
 
 BONE = [80, 30, 120, 50]
+FRAME_SECONDS = 0.125  # 8 frames/s, unless a test sets another rate
 CLOSING_BONES = ([80, 70, 120, 82], [80, 72, 120, 84], [80, 74, 120, 86])
 
 
@@ -25,8 +26,11 @@ def clock(monkeypatch):
     return now
 
 
-def machine_for(*boxes, sonar_mm=None):
-    """Fake machine; sonar_mm gives the ultrasonic distance per frame (None: no packet)."""
+def machine_for(*boxes, sonar_mm=None, frame_seconds=FRAME_SECONDS):
+    """Fake machine; sonar_mm gives the ultrasonic distance per frame (None: no packet).
+
+    Reading a frame takes frame_seconds on the fake clock, like camera and detector.
+    """
     commands = []
     frame_number = [0]
     inboxes: list[Queue] = []
@@ -38,6 +42,7 @@ def machine_for(*boxes, sonar_mm=None):
     current = [None]
 
     def read():
+        searching.time.sleep(frame_seconds)
         frame_number[0] += 1
         try:
             current[0] = next(pending)
@@ -117,7 +122,7 @@ def test_brief_dropout_keeps_driving_until_reacquisition(clock, misses):
     machine.shared.logger.exception.assert_not_called()
 
 
-def test_six_consecutive_misses_stop_without_claiming_far_bone_found(clock):
+def test_misses_for_too_long_stop_without_claiming_far_bone_found(clock):
     machine, commands = machine_for(BONE, *([None] * 6), BONE)
 
     searching.enter(machine)
@@ -164,7 +169,8 @@ def test_close_bone_out_of_view_creeps_on_without_claiming_found(clock):
 
 def test_close_bone_lost_too_long_starts_recovery(clock):
     machine, _ = machine_for(
-        *CLOSING_BONES, *([None] * (searching.CLOSE_BLIND_FRAMES + 25))
+        *CLOSING_BONES,
+        *([None] * (round(searching.CLOSE_BLIND_SECONDS / FRAME_SECONDS) + 25)),
     )
     rotations = []
     machine.shared.uart.rotate.side_effect = rotations.append
@@ -259,7 +265,7 @@ def test_recovery_backs_up_when_bone_lost_while_low(clock):
 
 
 def test_recovery_stops_after_timeout_instead_of_looping_forever(clock):
-    # Provide enough empty frames to exceed RECOVERY_TIMEOUT_SECONDS (15 s at 0.1 s/frame).
+    # Provide enough empty frames to exceed RECOVERY_TIMEOUT_SECONDS (15 s at 0.125 s/frame).
     machine, _ = machine_for(BONE, *([None] * 200))
 
     searching.enter(machine)
@@ -268,6 +274,50 @@ def test_recovery_stops_after_timeout_instead_of_looping_forever(clock):
     assert machine.shared.camera.read.call_count < 180
     machine.signal.assert_not_called()
     assert machine.shared.uart.head_tilt.call_args_list[-1].args == (0.0,)
+
+
+@pytest.mark.parametrize("frames_per_second", [4, 32])
+def test_waiting_times_do_not_depend_on_the_frame_rate(clock, frames_per_second):
+    frame = 1 / frames_per_second
+    low_bone = [80, 62, 120, 76]  # lost while low: recovery backs up first
+    machine, _ = machine_for(
+        low_bone, *([None] * 5 * frames_per_second), frame_seconds=frame
+    )
+    events = []
+    uart = machine.shared.uart
+    uart.drive.side_effect = lambda speed, angle: events.append(
+        ("drive", speed, clock[0])
+    )
+    uart.rotate.side_effect = lambda angle: events.append(("rotate", angle, clock[0]))
+
+    searching.enter(machine)
+
+    lost = events[1][2]  # after the first turn, the only frame with the bone
+    backup = next(at for kind, value, at in events if kind == "drive" and value < 0)
+    scans = [at for kind, value, at in events if kind == "rotate"][1:]
+    assert backup - lost == pytest.approx(searching.LOST_BONE_STOP_SECONDS, abs=frame)
+    assert scans[0] - backup == pytest.approx(
+        searching.RECOVERY_BACKUP_SECONDS, abs=frame
+    )
+    assert scans[1] - scans[0] == pytest.approx(
+        searching.RECOVERY_TURN_WAIT_SECONDS, abs=frame
+    )
+
+
+def test_steering_does_not_depend_on_the_frame_rate(clock):
+    right_bone = [160, 42, 200, 58]
+
+    def angle_after_a_quarter_second(frames_per_second):
+        machine, _ = machine_for(
+            *([right_bone] * (frames_per_second // 4)),
+            frame_seconds=1 / frames_per_second,
+        )
+        searching.enter(machine)
+        return machine.shared.uart.drive.call_args.args[1]
+
+    assert angle_after_a_quarter_second(4) == pytest.approx(
+        angle_after_a_quarter_second(32), abs=0.5
+    )
 
 
 def test_creep_without_bone_renews_the_drive_command(clock):
