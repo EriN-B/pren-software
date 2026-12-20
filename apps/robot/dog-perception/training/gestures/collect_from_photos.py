@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Add hands from existing photos to the dataset, with the same pipeline as the webcam.
 
 Each row of photos.csv names a photo and a 4:3 crop around one hand. The crop becomes a

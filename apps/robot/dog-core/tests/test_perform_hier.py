@@ -222,9 +222,7 @@ def test_waits_for_head_to_settle_before_first_frame(clock):
     reads_at = []
     machine, _ = machine_for(detections(PERSON))
     read = machine.shared.camera.read.side_effect
-    machine.shared.camera.read.side_effect = lambda: (
-        reads_at.append(clock[0]) or read()
-    )
+    machine.shared.camera.read.side_effect = lambda: reads_at.append(clock[0]) or read()
     perform_hier.enter(machine)
     assert reads_at[0] >= perform_hier.HEAD_SETTLE_SECONDS
 

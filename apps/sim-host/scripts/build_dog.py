@@ -49,7 +49,10 @@ FRONT = {
 NECK = (-194.21, 105.91)  # axle of the neck bracket (x, z)
 # Camera: in the snout, at the middle of its front face.
 SNOUT_FRONT = (-99.2, 137.9)  # x, z
-SONAR = (-170.0, 12.0)  # x, z: in the chest, on the front edge of the ledge under the chest plate
+SONAR = (
+    -170.0,
+    12.0,
+)  # x, z: in the chest, on the front edge of the ledge under the chest plate
 SONAR_TILT_DEG = 45  # down from horizontal; dog-core SONAR_TILT_DEG must match
 WHEEL_RADIUS = 40.0
 # Rear omni wheels: the STL draws a plain wheel; contact is a ring of free rollers.
