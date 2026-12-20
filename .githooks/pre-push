@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the same ruff checks as the CI on every commit about to be pushed and stops the push
+# if one fails. Checks the commit, not the working tree. Skip it once: git push --no-verify
+if ! command -v uvx >/dev/null; then
+  echo "pre-push: uv not found, skipping the ruff checks" >&2
+  exit 0
+fi
+version=$(sed -n '/^name = "ruff"/{n;s/^version = "\(.*\)".*/\1/p;}' uv.lock)
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+while read -r _ sha _ _; do
+  case "$sha" in *[!0]*) ;; *) continue ;; esac # all zeros: the branch is deleted
+  mkdir -p "$tmp/$sha"
+  git archive "$sha" | tar -x -C "$tmp/$sha" || exit 1
+  if ! (cd "$tmp/$sha" && uvx -q "ruff@$version" check && uvx -q "ruff@$version" format --check) >&2; then
+    echo "Push stopped: the CI would fail. Fix: uv run ruff check --fix; uv run ruff format" >&2
+    exit 1
+  fi
+done

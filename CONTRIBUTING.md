@@ -33,13 +33,16 @@ chore: bump ruff
 
 ### Check locally
 
-Enable the hook once per clone:
+Enable the hooks once per clone:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
 CI checks every commit of a pull request with the same script.
+
+The `pre-push` hook runs `ruff check` and `ruff format --check` like the CI and stops the push
+if one fails.
 
 ## Documentation
 
