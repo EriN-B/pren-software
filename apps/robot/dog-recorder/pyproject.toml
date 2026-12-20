@@ -2,7 +2,7 @@
 name = "dog-recorder"
 version = "0.1.0"
 description = "Recording of sensor data."
-requires-python = ">=3.12"
+requires-python = "==3.12.*"
 dependencies = ["dog-core"]
 
 [tool.uv.sources]

@@ -30,6 +30,12 @@ class ObjectModel:
                 "Shared detector must include bone, person and shoe classes"
             )
 
+    def warmup(self) -> None:
+        """Run both detections once so the first real frame is not slowed down."""
+        frame = np.zeros((384, 512, 3), np.uint8)
+        self.get_objects(frame)
+        self.get_people_and_shoes(frame)
+
     def get_objects(self, frame: np.ndarray):
         """Use the shared detector with only the bone classes enabled."""
         result = self.object_model.predict(

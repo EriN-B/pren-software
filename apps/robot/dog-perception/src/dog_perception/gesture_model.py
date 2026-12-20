@@ -20,7 +20,7 @@ MAX_DISTANCE = 0.04
 
 class GestureModel:
     def __init__(self):
-        options = mp.tasks.vision.GestureRecognizerOptions(
+        options = mp.tasks.vision.HandLandmarkerOptions(
             base_options=mp.tasks.BaseOptions(
                 model_asset_path=str(
                     Path(__file__).parent / "mediapipe_model/hand_landmarker.task"

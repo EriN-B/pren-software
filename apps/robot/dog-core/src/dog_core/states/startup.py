@@ -35,6 +35,8 @@ def enter(machine: PrenMachine):
     machine.shared.gesture_model = GestureModel()
     # Setup object_model
     machine.shared.object_model = ObjectModel()
+    # Warm up here: the first detection took 5-19 s on the Pi.
+    machine.shared.object_model.warmup()
     # Setup coordinate system
     machine.shared.odometry = Odometry()
 
