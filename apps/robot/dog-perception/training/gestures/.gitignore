@@ -1,0 +1,7 @@
+# The photos show real people and this repository is public: keep them out of git.
+# Training only needs landmarks.csv.
+images/
+photos/
+# Copied to or already in src/dog_perception
+knn_model.pkl
+hand_landmarker.task

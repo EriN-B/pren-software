@@ -1,0 +1,3 @@
+# The original collection and test scripts stay exactly as they were written.
+extend = "../../../../../pyproject.toml"
+extend-exclude = ["collect_hand_gestures.py", "collect_not_gestures.py", "testing.py", "knn_fitting.ipynb"]

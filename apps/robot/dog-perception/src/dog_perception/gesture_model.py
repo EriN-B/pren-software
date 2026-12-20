@@ -13,6 +13,10 @@ from sklearn.neighbors import KNeighborsClassifier
 
 from dog_perception.enum_gesture_type import GestureType
 
+# Farther from every training sample than this, a hand shows no known gesture. The value
+# belongs to the kNN's metric (cosine); see training/gestures/README.md.
+MAX_DISTANCE = 0.04
+
 
 class GestureModel:
     def __init__(self):
@@ -49,7 +53,7 @@ class GestureModel:
 
         confidence = confidences.max() / len(labels)
 
-        if distances[0].mean() > 2.0 or confidence < 0.8:
+        if distances[0].mean() > MAX_DISTANCE or confidence < 0.8:
             return GestureType.NONE
 
         winner = confidences.argmax()
